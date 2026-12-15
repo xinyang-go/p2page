@@ -4,7 +4,9 @@ P2Page 把运行在内网的应用通过 **WebRTC DataChannel 点对点** 暴露
 
 - **server（公网）**：Material 风格管理后台、邀请码注册、用户/客户端/应用管理、STUN/TURN 配置、WebRTC 信令交换与轻量引导页。**不转发任何上游应用数据**。
 - **client（内网）**：只需公网 server 地址和随机接入 Token 即可运行。主动连接 server 建立信令长连接，收到浏览器会话后与浏览器建立 WebRTC 直连（或经 TURN 转发），把 HTTP/HTTPS/WebSocket 请求代理到内网上游应用。
-- **browser bootstrap**：通过 Service Worker 拦截 iframe 中的应用请求，复用页面里的 WebRTC DataChannel 多路复用传输；悬浮球实时显示 `断开 / 直连 / 转发` 状态、延迟与流量。
+- **browser bootstrap**：通过 Service Worker 拦截 iframe 中的应用请求，复用页面里的 WebRTC DataChannel 多路复用传输；可移动悬浮球实时显示 `断开 / 直连 / 转发` 状态、延迟与流量。
+
+> 文档中的 `example.com`、`p2page.test`、`p2p_xxx`、`<appname>` 等均为占位符。请替换为你自己的域名、Token 和应用名。仓库不包含任何特定部署环境的配置或凭据。
 
 ```
 ┌──────────┐   1. 加载 bootstrap 页面 / 静态资源（仅元数据）
@@ -34,8 +36,10 @@ P2Page 把运行在内网的应用通过 **WebRTC DataChannel 点对点** 暴露
 - 管理员用户管理：角色调整、停用/启用（立即踢下线并断开客户端）、重置密码、删除账号；系统始终保留至少一个可用管理员，且不能误操作当前登录管理员。
 - 客户端管理：随机 Token 仅创建/轮换时显示一次（数据库仅保存 SHA-256），可重命名、停用、轮换、删除；实时在线状态、最近上线时间/IP。
 - 应用管理：所属客户端、上游 URL、应用名、显示名、公开/私有、独立 STUN/TURN 配置；全局默认 STUN/TURN 可在管理员设置中修改。
-- 数据传输：单 WebRTC DataChannel 上多路复用 HTTP 流与 WebSocket；带应用层逐流信用流控、SCTP 背压、大消息分片（HTTP 48 KiB、WebSocket 32 KiB）。
-- 浏览体验：应用占满整个视口；支持 SPA 路由地址同步、相对/绝对路径、重定向、Cookie（含 HttpOnly / 删除 / `document.cookie` 模拟）、文件上传下载、Range、SSE 流式响应、WebSocket 文本/二进制、多标签页并发、断线自动重连；悬浮球可拖动，显示连接状态、延迟、流量，可刷新应用或重新连接。
+- 数据传输：单 WebRTC DataChannel 上多路复用 HTTP 流与 WebSocket；应用层逐流信用流控、SCTP 背压、大消息分片（HTTP 48 KiB、WebSocket 32 KiB）。
+- 浏览体验：应用占满整个视口；支持 SPA 路由地址同步、相对/绝对路径、重定向、Cookie（含 HttpOnly / 删除 / `document.cookie` 模拟）、文件上传下载（含 `<a download>` 下载）、Range、SSE 流式响应、WebSocket 文本/二进制、多标签页并发、断线自动重连。
+- 标签页图标会同步为已连接应用自身的 favicon；应用动态修改 favicon 时自动更新。
+- 悬浮球可拖动，显示连接状态、延迟与流量，可刷新应用或重新连接。
 - 安全性：Argon2id 密码哈希、HttpOnly/Secure/SameSite 会话 Cookie、请求头 + Origin 双重 CSRF 防护、登录/注册/会话限流、Token 仅存哈希、一次性信令 Ticket、可恢复会话 Token、严格的 host/Origin 校验和 CSP。
 - 单二进制部署：`p2page-server` 内嵌全部前端与引导资源；SQLite（纯 Go 驱动）持久化，无需额外依赖。
 
@@ -45,51 +49,78 @@ P2Page 把运行在内网的应用通过 **WebRTC DataChannel 点对点** 暴露
 cmd/p2page-server       公网 server 入口
 cmd/p2page-client       内网 client 入口
 internal/protocol       数据通道二进制帧协议、ICE 配置校验
-internal/auth           Argon2id、Token、邀请码与输入校验
+internal/auth           Argon2id / bcrypt、Token、邀请码与输入校验
 internal/store          SQLite 数据层（用户/邀请码/客户端/应用/会话/设置）
 internal/server         HTTP 路由、API、信令 Hub、应用域名分发、WebSocket
 internal/web            内嵌后台页面、引导页、Service Worker 与 runtime
 internal/client         信令重连、WebRTC 会话、HTTP 流代理、WebSocket 代理
-deploy/                 systemd unit 与环境变量示例
-test/e2e/upstream       浏览器 E2E 用的本地测试上游应用
+deploy/                 systemd unit、环境变量与 Cloudflare Tunnel 示例
+test/e2e/upstream       浏览器端到端测试使用的本地上游应用
 ```
 
 ## 快速开始（本地开发）
 
-要求 Go 1.24+（构建 server/client 不需要 Node.js）。
+要求 Go 1.24+。构建 server/client 不需要 Node.js。
 
 ```bash
 make build          # 生成 bin/p2page-server、bin/p2page-client
 make test           # 运行 Go 测试
 ```
 
-本地运行 server（domain 可任意指定，浏览器通过 host 映射访问）：
+### 1. 启动 server
+
+本地可以用保留测试域名 `p2page.test`：
 
 ```bash
 P2PAGE_ADMIN_PASSWORD='ChangeMe123!' \
 ./bin/p2page-server \
   -listen 127.0.0.1:18000 \
-  -domain yuzi.win \
+  -domain p2page.test \
   -public-scheme http \
   -public-port 18000 \
   -data-dir ./data
 ```
 
-访问 `http://yuzi.win:18000`（需要把 `*.yuzi.win` 解析到本机；Chrome 可用 `--host-resolver-rules` 并将源加入安全上下文），登录后台：
+浏览器需要将 `p2page.test` 和 `*.p2page.test` 解析到本机。例如使用 Chromium：
+
+```bash
+chromium \
+  --host-resolver-rules="MAP p2page.test 127.0.0.1, MAP *.p2page.test 127.0.0.1" \
+  --unsafely-treat-insecure-origin-as-secure=http://p2page.test:18000 \
+  http://p2page.test:18000
+```
+
+> 应用子域首次访问时也需要加入浏览器的安全上下文列表，例如
+> `http://nas-alice.p2page.test:18000`。生产环境使用 HTTPS 时不需要此设置。
+
+登录后台（首次启动会使用 `P2PAGE_ADMIN_PASSWORD` 创建管理员；如果未设置，会在日志中打印一次随机密码）：
 
 1. 「内网客户端」→ 添加客户端 → 复制 Token。
 2. 在内网机器运行：
 
    ```bash
-   ./bin/p2page-client --server https://yuzi.win --token p2p_xxx
+   ./bin/p2page-client \
+     --server http://127.0.0.1:18000 \
+     --token p2p_xxx
    ```
 
-3. 「上游应用」→ 添加应用 → 选择客户端、填写上游地址（例如 `http://192.168.1.10:8080`）。
-4. 打开生成的外部 URL（例如 `https://nas-alice.yuzi.win`），等待悬浮球变为「直连」或「转发」。
+3. 「上游应用」→ 添加应用 → 选择客户端、填写上游地址（例如 `http://192.168.1.10:8080`）、应用名和访问权限。
+4. 打开生成的外部 URL（例如 `http://nas-alice.p2page.test:18000`），等待悬浮球变为「直连」或「转发」。
+
+### 2. 本地测试上游应用
+
+仓库自带一个功能丰富的测试上游，便于验证代理行为：
+
+```bash
+cd test/e2e/upstream
+go run . -addr 127.0.0.1:18099
+```
+
+将应用的上游地址配置为 `http://127.0.0.1:18099`，即可测试 HTML/CSS/JS、fetch、Cookie、重定向、SSE、Range、文件上传下载和 WebSocket。
 
 ## 生产部署（Cloudflare Tunnel + systemd）
 
-以下步骤适用于 `yuzi.win` 与 `*.yuzi.win` 已通过 Cloudflare Tunnel 转发到 `localhost:8000` 的机器。
+以下步骤以 `example.com` 为例。你需要拥有该域名，并能够创建 Cloudflare Tunnel 和通配符 DNS 记录。
 
 ### 1. 安装二进制与运行用户
 
@@ -108,7 +139,7 @@ sudo install -m 0644 deploy/p2page-server.service /etc/systemd/system/p2page-ser
 ```bash
 sudo tee /etc/p2page/server.env >/dev/null <<'EOF'
 P2PAGE_LISTEN=127.0.0.1:8000
-P2PAGE_DOMAIN=yuzi.win
+P2PAGE_DOMAIN=example.com
 P2PAGE_PUBLIC_SCHEME=https
 P2PAGE_DATA_DIR=/var/lib/p2page
 P2PAGE_LOG_LEVEL=info
@@ -121,28 +152,62 @@ sudo chown root:p2page /etc/p2page/server.env
 sudo chmod 0640 /etc/p2page/server.env
 sudo systemctl daemon-reload
 sudo systemctl enable --now p2page-server
+sudo journalctl -u p2page-server -f
 ```
 
 数据库位于 `/var/lib/p2page/p2page.db`（SQLite，WAL 模式），请纳入备份。
 
-> Cloudflare Tunnel 保持 `url: http://localhost:8000` 即可。浏览器访问 `https://yuzi.win` 和 `https://<app>-<user>.yuzi.win` 都会被转发到本机 8000 端口；浏览器与客户端之间的 WebRTC 数据不经过 cloudflared。
+### 3. 配置 Cloudflare Tunnel
 
-### 3. 运行内网客户端
+`deploy/cloudflared.example.yml` 提供了 ingress 示例。关键点是把主域和通配符子域都转发到 P2Page：
+
+```yaml
+tunnel: <tunnel-id>
+credentials-file: /etc/cloudflared/<tunnel-id>.json
+
+ingress:
+  - hostname: "*.example.com"
+    service: http://localhost:8000
+  - hostname: example.com
+    service: http://localhost:8000
+  - service: http_status:404
+```
+
+同时为 `example.com` 和 `*.example.com` 创建到该 Tunnel 的 DNS 记录（例如 `cloudflared tunnel route dns <tunnel-id> "*.example.com"`）。启动 cloudflared 后：
+
+- `https://example.com` 是 P2Page 管理后台。
+- `https://<appname>-<username>.example.com` 是对应用户应用的公网地址。
+- 应用数据只经过浏览器 ↔ 内网客户端的 WebRTC 通道，不经过 cloudflared。
+
+### 4. 运行内网客户端
 
 客户端只需要 server 地址与 Token：
 
 ```bash
-p2page-client --server https://yuzi.win --token p2p_xxx
+p2page-client --server https://example.com --token p2p_xxx
 ```
 
-也支持环境变量 `P2PAGE_SERVER` / `P2PAGE_TOKEN`。生产环境可参考 `deploy/p2page-client.service.example` 配置 systemd 常驻。客户端支持：
+也支持环境变量 `P2PAGE_SERVER` / `P2PAGE_TOKEN`。生产环境可参考 `deploy/p2page-client.service.example` 配置 systemd 常驻：
+
+```bash
+sudo install -d -m 0755 /etc/p2page
+sudo cp deploy/client.env.example /etc/p2page/client.env
+sudo chown root:p2page /etc/p2page/client.env
+sudo chmod 0640 /etc/p2page/client.env
+# 编辑 /etc/p2page/client.env，填写 P2PAGE_SERVER 和 P2PAGE_TOKEN
+sudo install -m 0644 deploy/p2page-client.service.example /etc/systemd/system/p2page-client.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now p2page-client
+```
+
+客户端特性：
 
 - 信令断线指数退避自动重连；信令短暂中断不会断开已建立的 P2P 会话。
 - 多应用、多浏览器标签页并发会话。
-- HTTP/HTTPS 上游（默认校验 TLS 证书）；如需访问自签证书内网应用，可设置 `P2PAGE_CLIENT_INSECURE_UPSTREAM=1`（仅建议内网可信环境使用）。
+- HTTP/HTTPS 上游默认校验 TLS 证书；访问自签证书内网应用时可设置 `P2PAGE_CLIENT_INSECURE_UPSTREAM=1`（仅建议内网可信环境使用）。
 - 客户端不会在本地开放任何监听端口，所有连接均为出站连接。
 
-### 4. STUN / TURN
+### 5. STUN / TURN
 
 - 未配置时默认使用 `stun:stun.cloudflare.com:3478` 与 `stun:stun.l.google.com:19302`。
 - 管理员可在「STUN / TURN 默认」中修改全局默认配置；每个应用编辑弹窗中也可开启「自定义 STUN / TURN」独立覆盖。
@@ -157,7 +222,7 @@ p2page-client --server https://yuzi.win --token p2p_xxx
 | Flag | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `-listen` | `P2PAGE_LISTEN` | `127.0.0.1:8000` | HTTP 监听地址；生产建议仅监听回环，由 cloudflared 反代 |
-| `-domain` | `P2PAGE_DOMAIN` | `yuzi.win` | 主域名；应用域名为 `<appname>-<username>.<domain>` |
+| `-domain` | `P2PAGE_DOMAIN` | **必填** | 主域名，例如 `example.com`；应用域名为 `<appname>-<username>.<domain>` |
 | `-public-scheme` | `P2PAGE_PUBLIC_SCHEME` | `https` | 外部 URL 与 Cookie Secure 判定使用的协议 |
 | `-public-port` | `P2PAGE_PUBLIC_PORT` | 空 | 非默认端口时生成的公网 URL 端口（本地开发用） |
 | `-data-dir` | `P2PAGE_DATA_DIR` | `./data` | SQLite 数据目录 |
@@ -171,7 +236,7 @@ p2page-client --server https://yuzi.win --token p2p_xxx
 
 | Flag | 环境变量 | 说明 |
 | --- | --- | --- |
-| `-server` | `P2PAGE_SERVER` | 公网 server URL，例如 `https://yuzi.win` |
+| `-server` | `P2PAGE_SERVER` | 公网 server URL，例如 `https://example.com` |
 | `-token` | `P2PAGE_TOKEN` | 后台创建的客户端接入 Token |
 | `-log-level` | `P2PAGE_LOG_LEVEL` | 日志级别 |
 | | `P2PAGE_CLIENT_INSECURE_SERVER` | `1/true` 时跳过 server TLS 校验（仅测试/自签环境） |
@@ -184,7 +249,7 @@ p2page-client --server https://yuzi.win --token p2p_xxx
 3. 引导页与 server 建立 WebSocket 信令连接；server 通知目标客户端 `session_start`；浏览器创建 `RTCPeerConnection` 与 `p2page` DataChannel，经 server 交换 SDP/ICE（仅信令，不含应用数据）。
 4. DataChannel 打开后，引导页把 iframe 指向当前应用路径（带临时 `__p2page_bridge` 参数，SW 转发前移除）。Service Worker 拦截 iframe 的所有 HTTP(S) 请求（顶层导航直接放行到 server），通过 MessageChannel 交给页面的隧道对象，经 DataChannel 多路复用发给客户端。
 5. 客户端按会话内的上游配置发起请求，逐流传递请求体、响应头、响应体与流控窗口；上游连接断开、取消或浏览器取消请求时及时清理。
-6. 注入到代理 HTML 文档头部的 `runtime.js` 负责模拟 `document.cookie`、同步 `Set-Cookie`、把同源 WebSocket 重写为 DataChannel 隧道并同步 SPA 地址栏；SW 对 HTML/JS/CSS/JSON 中的上游绝对地址改写为公网地址，剥离会阻碍代理运行的 CSP/X-Frame-Options 等响应头。
+6. 注入到代理 HTML 文档头部的 `runtime.js` 负责模拟 `document.cookie`、同步 `Set-Cookie`、把同源 WebSocket 重写为 DataChannel 隧道、同步 SPA 地址栏和标签页 favicon；SW 对 HTML/JS/CSS/JSON 中的上游绝对地址改写为公网地址，剥离会阻碍代理运行的 CSP/X-Frame-Options 等响应头。
 7. 悬浮球读取 `RTCPeerConnection.getStats()` 的已选候选对：候选类型包含 `relay` 时显示「转发」，否则显示「直连」；断开时自动重建会话并重连。
 
 ### 数据通道协议摘要
@@ -202,10 +267,11 @@ p2page-client --server https://yuzi.win --token p2p_xxx
 
 - 所有应用数据只经过浏览器 ↔ 内网客户端的 WebRTC（DTLS/SCTP 加密）通道；server 只处理登录/管理 API、静态资源、信令（SDP/ICE）和一次性 Ticket。TURN 场景下数据经过 TURN 服务器，但同样不经过 P2Page server。
 - 公开应用允许匿名访问；私有应用要求有效的 P2Page 登录会话。任何已登录且未停用的账号都可以访问私有应用（按“必须登录 server 账号”实现）。
-- 密码使用 Argon2id；客户端 Token 仅存 SHA-256 摘要；登录会话 Cookie 为 `HttpOnly + SameSite=Lax + Secure(HTTPS)` 并跨子域共享；所有修改类 API 要求自定义请求头并校验 Origin/Sec-Fetch-Site。
+- 密码支持 Argon2id 与 bcrypt 哈希格式；客户端 Token 仅存 SHA-256 摘要；登录会话 Cookie 为 `HttpOnly + SameSite=Lax + Secure(HTTPS)` 并跨子域共享；所有修改类 API 要求自定义请求头并校验 Origin/Sec-Fetch-Site。
 - 生产部署建议 server 只监听 `127.0.0.1:8000`，由 cloudflared 暴露；`CF-Connecting-IP` 仅在连接来自回环地址时用于限流/审计。
 - 引导页会得到上游应用的**源站 origin**（协议+主机+端口，不含完整路径）用于改写绝对 URL，这是浏览器端代理重写的固有限制；如内网主机名敏感，请在应用侧知悉这一点。
 - 由于应用页面通过公网应用域名提供，SW 会剥离上游响应的 CSP、X-Frame-Options、HSTS 等会阻止代理/注入脚本的安全头；Cookie 的 Domain 属性被映射到应用独立子域（各应用天然隔离）。
+- 浏览器会缓存 Service Worker 与引导资源。升级后如果页面仍显示旧版本，可先普通刷新一次；仍异常时清理该应用子域的站点数据后重试。
 
 ## 已知限制
 
@@ -219,11 +285,21 @@ p2page-client --server https://yuzi.win --token p2p_xxx
 ## 测试
 
 ```bash
-make test         # 单元/集成测试：协议、认证、存储、HTTP API、信令 WebSocket 中继、客户端请求改写/WS 重组
-go test -race ./...
+make test          # 单元/集成测试
+go test -race ./... # 竞态检测
+go vet ./...
 ```
 
-`test/e2e/upstream` 是浏览器端到端测试使用的综合上游应用（HTML/CSS/JS/fetch/重定向/Cookie/SSE/Range/大文件上传下载/WebSocket）。仓库的端到端验证覆盖了上述功能以及多标签页、SPA 路由同步、私有应用登录跳转、客户端掉线重连、server 重启不中断 P2P、后台所有管理页面与移动端布局。
+测试覆盖：
+
+- 协议帧编解码、ICE 配置校验；
+- Argon2id/bcrypt、Token、邀请码和输入校验；
+- SQLite 用户/邀请码/客户端/应用/会话/设置；
+- HTTP API、管理员权限、Host 路由、私有应用登录跳转、CSRF；
+- WebSocket 信令中继、Ticket/Resume 会话和客户端踢下线；
+- 客户端请求头改写、响应头/重定向处理、请求体 Content-Length、WebSocket 分片重组。
+
+浏览器端到端验证可使用 `test/e2e/upstream` 作为上游应用，然后用 Playwright、chromedp 或其他浏览器自动化工具验证完整页面交互。
 
 ## 许可
 

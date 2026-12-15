@@ -30,7 +30,7 @@ type testEnv struct {
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 	cfg := Config{
-		Domain:           "yuzi.win",
+		Domain:           "example.test",
 		PublicScheme:     "http",
 		DataDir:          t.TempDir(),
 		AdminUsername:    "admin",
@@ -112,7 +112,7 @@ func decodeBody(t *testing.T, resp *http.Response) map[string]any {
 
 func (e *testEnv) login(username, password string) string {
 	e.t.Helper()
-	resp := e.request(http.MethodPost, "yuzi.win", "/api/login", map[string]string{"username": username, "password": password}, apiHeaders(""))
+	resp := e.request(http.MethodPost, "example.test", "/api/login", map[string]string{"username": username, "password": password}, apiHeaders(""))
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(resp.Body)
@@ -129,7 +129,7 @@ func (e *testEnv) login(username, password string) string {
 
 func (e *testEnv) createClient(cookie, name string) (int64, string) {
 	e.t.Helper()
-	resp := e.request(http.MethodPost, "yuzi.win", "/api/clients", map[string]any{"name": name}, apiHeaders(cookie))
+	resp := e.request(http.MethodPost, "example.test", "/api/clients", map[string]any{"name": name}, apiHeaders(cookie))
 	data := decodeBody(e.t, resp)
 	if resp.StatusCode != http.StatusCreated {
 		e.t.Fatalf("create client: %d %+v", resp.StatusCode, data)
@@ -140,7 +140,7 @@ func (e *testEnv) createClient(cookie, name string) (int64, string) {
 
 func (e *testEnv) createApp(cookie, appname string, clientID int64, public bool) int64 {
 	e.t.Helper()
-	resp := e.request(http.MethodPost, "yuzi.win", "/api/apps", map[string]any{
+	resp := e.request(http.MethodPost, "example.test", "/api/apps", map[string]any{
 		"appname": appname, "display_name": "Test App", "client_id": clientID,
 		"upstream_url": "http://127.0.0.1:18099", "is_public": public, "ice_servers": []any{},
 	}, apiHeaders(cookie))
@@ -155,11 +155,11 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	e := newTestEnv(t)
 
 	// Health and root shell.
-	resp := e.request(http.MethodGet, "yuzi.win", "/healthz", nil, nil)
+	resp := e.request(http.MethodGet, "example.test", "/healthz", nil, nil)
 	if resp.StatusCode != 200 || decodeBody(t, resp)["status"] != "ok" {
 		t.Fatal("health check failed")
 	}
-	resp = e.request(http.MethodGet, "yuzi.win", "/", nil, nil)
+	resp = e.request(http.MethodGet, "example.test", "/", nil, nil)
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != 200 || !strings.Contains(string(body), "P2Page 控制台") {
@@ -170,34 +170,34 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown host status = %d", resp.StatusCode)
 	}
-	resp = e.request(http.MethodGet, "www.yuzi.win", "/apps?x=1", nil, nil)
+	resp = e.request(http.MethodGet, "www.example.test", "/apps?x=1", nil, nil)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusPermanentRedirect || resp.Header.Get("Location") != "http://yuzi.win/apps?x=1" {
+	if resp.StatusCode != http.StatusPermanentRedirect || resp.Header.Get("Location") != "http://example.test/apps?x=1" {
 		t.Fatalf("www redirect: %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
 	// CSRF protection: custom header and origin required.
-	resp = e.request(http.MethodPost, "yuzi.win", "/api/login", map[string]string{"username": "admin", "password": "AdminPass123!"}, map[string]string{"Content-Type": "application/json"})
+	resp = e.request(http.MethodPost, "example.test", "/api/login", map[string]string{"username": "admin", "password": "AdminPass123!"}, map[string]string{"Content-Type": "application/json"})
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("missing request marker should be 403, got %d", resp.StatusCode)
 	}
 	badOrigin := apiHeaders("")
 	badOrigin["Origin"] = "https://evil.example"
-	resp = e.request(http.MethodPost, "yuzi.win", "/api/login", map[string]string{"username": "admin", "password": "AdminPass123!"}, badOrigin)
+	resp = e.request(http.MethodPost, "example.test", "/api/login", map[string]string{"username": "admin", "password": "AdminPass123!"}, badOrigin)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("cross origin should be 403, got %d", resp.StatusCode)
 	}
 	// Wrong password.
-	resp = e.request(http.MethodPost, "yuzi.win", "/api/login", map[string]string{"username": "admin", "password": "wrong-password"}, apiHeaders(""))
+	resp = e.request(http.MethodPost, "example.test", "/api/login", map[string]string{"username": "admin", "password": "wrong-password"}, apiHeaders(""))
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("wrong password status = %d", resp.StatusCode)
 	}
 	resp.Body.Close()
 
 	cookie := e.login("admin", "AdminPass123!")
-	resp = e.request(http.MethodGet, "yuzi.win", "/api/me", nil, apiHeaders(cookie))
+	resp = e.request(http.MethodGet, "example.test", "/api/me", nil, apiHeaders(cookie))
 	me := decodeBody(t, resp)
 	if me["user"].(map[string]any)["username"] != "admin" {
 		t.Fatalf("unexpected me: %+v", me)
@@ -214,7 +214,7 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 		{"appname": "badurl2", "display_name": "x", "client_id": clientID, "upstream_url": "http://127.0.0.1:18099?x=1", "is_public": true},
 		{"appname": "badurl3", "display_name": "x", "client_id": clientID, "upstream_url": "http://127.0.0.1:18099", "is_public": true, "ice_servers": []map[string]any{{"urls": []string{"turn:turn.example.com:3478"}}}},
 	} {
-		resp = e.request(http.MethodPost, "yuzi.win", "/api/apps", payload, apiHeaders(cookie))
+		resp = e.request(http.MethodPost, "example.test", "/api/apps", payload, apiHeaders(cookie))
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("invalid app accepted: %+v status=%d", payload, resp.StatusCode)
@@ -224,25 +224,25 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	privateID := e.createApp(cookie, "privapp", clientID, false)
 
 	// App host routing.
-	resp = e.request(http.MethodGet, "testapp-admin.yuzi.win", "/some/path?q=1", nil, nil)
+	resp = e.request(http.MethodGet, "testapp-admin.example.test", "/some/path?q=1", nil, nil)
 	body, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != 200 || !strings.Contains(string(body), "/_p2page/bootstrap.js") {
 		t.Fatalf("public app bootstrap: %d", resp.StatusCode)
 	}
-	resp = e.request(http.MethodGet, "missing-admin.yuzi.win", "/", nil, nil)
+	resp = e.request(http.MethodGet, "missing-admin.example.test", "/", nil, nil)
 	resp.Body.Close()
 	if resp.StatusCode != 404 {
 		t.Fatalf("missing app status = %d", resp.StatusCode)
 	}
-	resp = e.request(http.MethodGet, "privapp-admin.yuzi.win", "/secret?x=1", nil, nil)
+	resp = e.request(http.MethodGet, "privapp-admin.example.test", "/secret?x=1", nil, nil)
 	resp.Body.Close()
 	loc := resp.Header.Get("Location")
-	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(loc, "http://yuzi.win/login?next=") || !strings.Contains(loc, "privapp-admin.yuzi.win") {
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(loc, "http://example.test/login?next=") || !strings.Contains(loc, "privapp-admin.example.test") {
 		t.Fatalf("private app redirect: %d %q", resp.StatusCode, loc)
 	}
 	// Logged-in users can open private app bootstrap.
-	resp = e.request(http.MethodGet, "privapp-admin.yuzi.win", "/secret", nil, map[string]string{"Cookie": cookie})
+	resp = e.request(http.MethodGet, "privapp-admin.example.test", "/secret", nil, map[string]string{"Cookie": cookie})
 	resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("private app with login status = %d", resp.StatusCode)
@@ -250,14 +250,14 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 
 	// Session creation requires the worker to be online.
 	sessionBody := map[string]string{}
-	sessionHeaders := map[string]string{"X-P2Page-Request": "1", "Origin": "http://privapp-admin.yuzi.win", "Cookie": cookie}
-	resp = e.request(http.MethodPost, "privapp-admin.yuzi.win", "/_p2page/api/session", sessionBody, sessionHeaders)
+	sessionHeaders := map[string]string{"X-P2Page-Request": "1", "Origin": "http://privapp-admin.example.test", "Cookie": cookie}
+	resp = e.request(http.MethodPost, "privapp-admin.example.test", "/_p2page/api/session", sessionBody, sessionHeaders)
 	data := decodeBody(t, resp)
 	if resp.StatusCode != http.StatusServiceUnavailable || data["code"] != "client_offline" {
 		t.Fatalf("offline session: %d %+v", resp.StatusCode, data)
 	}
-	sessionHeadersNoCookie := map[string]string{"X-P2Page-Request": "1", "Origin": "http://privapp-admin.yuzi.win"}
-	resp = e.request(http.MethodPost, "privapp-admin.yuzi.win", "/_p2page/api/session", sessionBody, sessionHeadersNoCookie)
+	sessionHeadersNoCookie := map[string]string{"X-P2Page-Request": "1", "Origin": "http://privapp-admin.example.test"}
+	resp = e.request(http.MethodPost, "privapp-admin.example.test", "/_p2page/api/session", sessionBody, sessionHeadersNoCookie)
 	data = decodeBody(t, resp)
 	if resp.StatusCode != http.StatusUnauthorized || data["code"] != "login_required" || data["login_url"] == "" {
 		t.Fatalf("private session without login: %d %+v", resp.StatusCode, data)
@@ -277,7 +277,7 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	// Wait for hub registration.
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		resp = e.request(http.MethodGet, "yuzi.win", "/api/clients", nil, apiHeaders(cookie))
+		resp = e.request(http.MethodGet, "example.test", "/api/clients", nil, apiHeaders(cookie))
 		list := decodeBody(t, resp)
 		clients := list["clients"].([]any)
 		if len(clients) == 1 && clients[0].(map[string]any)["online"] == true {
@@ -290,7 +290,7 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	}
 
 	// Create a browser signaling ticket for the public app.
-	resp = e.request(http.MethodPost, "testapp-admin.yuzi.win", "/_p2page/api/session", map[string]string{}, map[string]string{"X-P2Page-Request": "1", "Origin": "http://testapp-admin.yuzi.win"})
+	resp = e.request(http.MethodPost, "testapp-admin.example.test", "/_p2page/api/session", map[string]string{}, map[string]string{"X-P2Page-Request": "1", "Origin": "http://testapp-admin.example.test"})
 	data = decodeBody(t, resp)
 	if resp.StatusCode != 200 {
 		t.Fatalf("create session: %d %+v", resp.StatusCode, data)
@@ -314,12 +314,12 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 		if origin != "" {
 			h.Set("Origin", origin)
 		}
-		return d.Dial("ws://testapp-admin.yuzi.win"+path, h)
+		return d.Dial("ws://testapp-admin.example.test"+path, h)
 	}
 	if _, r, err := dialBrowser("/_p2page/ws?ticket="+ticket, "http://evil.example"); err == nil || r == nil || r.StatusCode != http.StatusForbidden {
 		t.Fatalf("bad WS origin should be rejected: %v %+v", err, r)
 	}
-	browserWS, _, err := dialBrowser("/_p2page/ws?ticket="+ticket, "http://testapp-admin.yuzi.win")
+	browserWS, _, err := dialBrowser("/_p2page/ws?ticket="+ticket, "http://testapp-admin.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	}
 
 	// Reusing the one-time ticket must be rejected (error frame then close).
-	if conn, _, err := dialBrowser("/_p2page/ws?ticket="+ticket, "http://testapp-admin.yuzi.win"); err == nil {
+	if conn, _, err := dialBrowser("/_p2page/ws?ticket="+ticket, "http://testapp-admin.example.test"); err == nil {
 		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 		_, msg, readErr := conn.ReadMessage()
 		conn.Close()
@@ -392,12 +392,12 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	}
 
 	// Resume works for a still-pending session if browser WS drops.
-	resp = e.request(http.MethodPost, "testapp-admin.yuzi.win", "/_p2page/api/session", map[string]string{}, map[string]string{"X-P2Page-Request": "1", "Origin": "http://testapp-admin.yuzi.win"})
+	resp = e.request(http.MethodPost, "testapp-admin.example.test", "/_p2page/api/session", map[string]string{}, map[string]string{"X-P2Page-Request": "1", "Origin": "http://testapp-admin.example.test"})
 	data = decodeBody(t, resp)
 	ticket2 := data["ticket"].(string)
 	resume2 := data["resume_token"].(string)
 	sid2 := data["sid"].(string)
-	bws2, _, err := dialBrowser("/_p2page/ws?ticket="+ticket2, "http://testapp-admin.yuzi.win")
+	bws2, _, err := dialBrowser("/_p2page/ws?ticket="+ticket2, "http://testapp-admin.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	_, _, _ = clientWS.ReadMessage() // session_start
 	_ = bws2.Close()
 	time.Sleep(100 * time.Millisecond)
-	bws3, _, err := dialBrowser("/_p2page/ws?sid="+sid2+"&resume="+resume2, "http://testapp-admin.yuzi.win")
+	bws3, _, err := dialBrowser("/_p2page/ws?sid="+sid2+"&resume="+resume2, "http://testapp-admin.example.test")
 	if err != nil {
 		t.Fatalf("resume failed: %v", err)
 	}
@@ -430,7 +430,7 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	}
 
 	// Disabling the client kicks its websocket and blocks new sessions.
-	resp = e.request(http.MethodPatch, "yuzi.win", "/api/clients/"+jsonNumber(clientID), map[string]any{"enabled": false}, apiHeaders(cookie))
+	resp = e.request(http.MethodPatch, "example.test", "/api/clients/"+jsonNumber(clientID), map[string]any{"enabled": false}, apiHeaders(cookie))
 	resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("disable client status = %d", resp.StatusCode)
@@ -449,13 +449,13 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	}
 	// Delete app then client (while disabled).
 	for _, id := range []int64{appID, privateID} {
-		resp = e.request(http.MethodDelete, "yuzi.win", "/api/apps/"+jsonNumber(id), nil, apiHeaders(cookie))
+		resp = e.request(http.MethodDelete, "example.test", "/api/apps/"+jsonNumber(id), nil, apiHeaders(cookie))
 		resp.Body.Close()
 		if resp.StatusCode != 200 {
 			t.Fatalf("delete app %d status = %d", id, resp.StatusCode)
 		}
 	}
-	resp = e.request(http.MethodDelete, "yuzi.win", "/api/clients/"+jsonNumber(clientID), nil, apiHeaders(cookie))
+	resp = e.request(http.MethodDelete, "example.test", "/api/clients/"+jsonNumber(clientID), nil, apiHeaders(cookie))
 	resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("delete client status = %d", resp.StatusCode)
@@ -470,20 +470,20 @@ func TestUpstreamServiceWorkerAndSubresourceHandling(t *testing.T) {
 
 	// A request from an upstream app trying to register its own service worker
 	// bypasses our SW and must never receive bootstrap HTML.
-	resp := e.request(http.MethodGet, "webapp-admin.yuzi.win", "/web/serviceworker.js", nil, map[string]string{"Sec-Fetch-Dest": "serviceworker"})
+	resp := e.request(http.MethodGet, "webapp-admin.example.test", "/web/serviceworker.js", nil, map[string]string{"Sec-Fetch-Dest": "serviceworker"})
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Content-Type"), "javascript") || strings.Contains(string(b), "<!doctype html>") {
 		t.Fatalf("upstream SW script response: %d %q %q", resp.StatusCode, resp.Header.Get("Content-Type"), string(b))
 	}
 	// Other non-document subresource fetches bypassing SW should not get HTML 200.
-	resp = e.request(http.MethodGet, "webapp-admin.yuzi.win", "/some/asset.js", nil, map[string]string{"Sec-Fetch-Dest": "script"})
+	resp = e.request(http.MethodGet, "webapp-admin.example.test", "/some/asset.js", nil, map[string]string{"Sec-Fetch-Dest": "script"})
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("non-document subresource status = %d", resp.StatusCode)
 	}
 	// Normal document navigation still receives the bootstrap shell.
-	resp = e.request(http.MethodGet, "webapp-admin.yuzi.win", "/some/route", nil, map[string]string{"Sec-Fetch-Dest": "document"})
+	resp = e.request(http.MethodGet, "webapp-admin.example.test", "/some/route", nil, map[string]string{"Sec-Fetch-Dest": "document"})
 	b, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != 200 || !strings.Contains(string(b), "/_p2page/bootstrap.js") {
@@ -501,7 +501,7 @@ func TestAdminInvitesAndUsers(t *testing.T) {
 	adminCookie := e.login("admin", "AdminPass123!")
 
 	// Create invite.
-	resp := e.request(http.MethodPost, "yuzi.win", "/api/admin/invites", map[string]any{"note": "for bob", "max_uses": 1, "expires_in_hours": 24}, apiHeaders(adminCookie))
+	resp := e.request(http.MethodPost, "example.test", "/api/admin/invites", map[string]any{"note": "for bob", "max_uses": 1, "expires_in_hours": 24}, apiHeaders(adminCookie))
 	data := decodeBody(t, resp)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create invite: %d %+v", resp.StatusCode, data)
@@ -510,27 +510,27 @@ func TestAdminInvitesAndUsers(t *testing.T) {
 	code := inv["code"].(string)
 
 	// Register bob with invite (public endpoint, no session).
-	resp = e.request(http.MethodPost, "yuzi.win", "/api/register", map[string]any{"invite_code": code, "username": "bob", "display_name": "Bob", "password": "BobPass123!"}, apiHeaders(""))
+	resp = e.request(http.MethodPost, "example.test", "/api/register", map[string]any{"invite_code": code, "username": "bob", "display_name": "Bob", "password": "BobPass123!"}, apiHeaders(""))
 	data = decodeBody(t, resp)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("register bob: %d %+v", resp.StatusCode, data)
 	}
 	// Invite exhausted.
-	resp = e.request(http.MethodPost, "yuzi.win", "/api/register", map[string]any{"invite_code": code, "username": "carol", "display_name": "Carol", "password": "CarolPass123!"}, apiHeaders(""))
+	resp = e.request(http.MethodPost, "example.test", "/api/register", map[string]any{"invite_code": code, "username": "carol", "display_name": "Carol", "password": "CarolPass123!"}, apiHeaders(""))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("exhausted invite status = %d", resp.StatusCode)
 	}
 	// Bob cannot access admin endpoints.
 	bobCookie := e.login("bob", "BobPass123!")
-	resp = e.request(http.MethodGet, "yuzi.win", "/api/admin/users", nil, apiHeaders(bobCookie))
+	resp = e.request(http.MethodGet, "example.test", "/api/admin/users", nil, apiHeaders(bobCookie))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("non-admin users status = %d", resp.StatusCode)
 	}
 
 	// List users, find bob.
-	resp = e.request(http.MethodGet, "yuzi.win", "/api/admin/users", nil, apiHeaders(adminCookie))
+	resp = e.request(http.MethodGet, "example.test", "/api/admin/users", nil, apiHeaders(adminCookie))
 	data = decodeBody(t, resp)
 	users := data["users"].([]any)
 	var bobID int64
@@ -544,54 +544,54 @@ func TestAdminInvitesAndUsers(t *testing.T) {
 		t.Fatalf("bob missing from users: %+v", users)
 	}
 	// Self-protection: cannot disable/demote/delete current admin.
-	resp = e.request(http.MethodPatch, "yuzi.win", "/api/admin/users/1", map[string]any{"disabled": true}, apiHeaders(adminCookie))
+	resp = e.request(http.MethodPatch, "example.test", "/api/admin/users/1", map[string]any{"disabled": true}, apiHeaders(adminCookie))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("self-disable status = %d", resp.StatusCode)
 	}
-	resp = e.request(http.MethodDelete, "yuzi.win", "/api/admin/users/1", nil, apiHeaders(adminCookie))
+	resp = e.request(http.MethodDelete, "example.test", "/api/admin/users/1", nil, apiHeaders(adminCookie))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("self-delete status = %d", resp.StatusCode)
 	}
 	// Disable bob -> his session is invalidated.
-	resp = e.request(http.MethodPatch, "yuzi.win", "/api/admin/users/"+jsonNumber(bobID), map[string]any{"disabled": true}, apiHeaders(adminCookie))
+	resp = e.request(http.MethodPatch, "example.test", "/api/admin/users/"+jsonNumber(bobID), map[string]any{"disabled": true}, apiHeaders(adminCookie))
 	resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("disable bob status = %d", resp.StatusCode)
 	}
-	resp = e.request(http.MethodGet, "yuzi.win", "/api/me", nil, apiHeaders(bobCookie))
+	resp = e.request(http.MethodGet, "example.test", "/api/me", nil, apiHeaders(bobCookie))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("disabled bob session status = %d", resp.StatusCode)
 	}
 	// Re-enable, reset password, login with new password, then delete.
-	resp = e.request(http.MethodPatch, "yuzi.win", "/api/admin/users/"+jsonNumber(bobID), map[string]any{"disabled": false}, apiHeaders(adminCookie))
+	resp = e.request(http.MethodPatch, "example.test", "/api/admin/users/"+jsonNumber(bobID), map[string]any{"disabled": false}, apiHeaders(adminCookie))
 	resp.Body.Close()
-	resp = e.request(http.MethodPost, "yuzi.win", "/api/admin/users/"+jsonNumber(bobID)+"/password", map[string]any{"new_password": "NewBobPass123!"}, apiHeaders(adminCookie))
+	resp = e.request(http.MethodPost, "example.test", "/api/admin/users/"+jsonNumber(bobID)+"/password", map[string]any{"new_password": "NewBobPass123!"}, apiHeaders(adminCookie))
 	resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("reset password status = %d", resp.StatusCode)
 	}
 	_ = e.login("bob", "NewBobPass123!")
-	resp = e.request(http.MethodDelete, "yuzi.win", "/api/admin/users/"+jsonNumber(bobID), nil, apiHeaders(adminCookie))
+	resp = e.request(http.MethodDelete, "example.test", "/api/admin/users/"+jsonNumber(bobID), nil, apiHeaders(adminCookie))
 	resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("delete bob status = %d", resp.StatusCode)
 	}
 
 	// Global ICE settings validation & effective fallback.
-	resp = e.request(http.MethodPut, "yuzi.win", "/api/admin/settings", map[string]any{"ice_servers": []map[string]any{{"urls": []string{"turn:turn.example.com:3478"}}}}, apiHeaders(adminCookie))
+	resp = e.request(http.MethodPut, "example.test", "/api/admin/settings", map[string]any{"ice_servers": []map[string]any{{"urls": []string{"turn:turn.example.com:3478"}}}}, apiHeaders(adminCookie))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid settings status = %d", resp.StatusCode)
 	}
-	resp = e.request(http.MethodPut, "yuzi.win", "/api/admin/settings", map[string]any{"ice_servers": []map[string]any{{"urls": []string{"stun:stun.example.com:3478"}}}}, apiHeaders(adminCookie))
+	resp = e.request(http.MethodPut, "example.test", "/api/admin/settings", map[string]any{"ice_servers": []map[string]any{{"urls": []string{"stun:stun.example.com:3478"}}}}, apiHeaders(adminCookie))
 	data = decodeBody(t, resp)
 	if resp.StatusCode != 200 || data["is_custom"] != true {
 		t.Fatalf("save settings: %d %+v", resp.StatusCode, data)
 	}
-	resp = e.request(http.MethodGet, "yuzi.win", "/api/meta", nil, apiHeaders(adminCookie))
+	resp = e.request(http.MethodGet, "example.test", "/api/meta", nil, apiHeaders(adminCookie))
 	data = decodeBody(t, resp)
 	ice := data["default_ice_servers"].([]any)
 	if len(ice) != 1 || ice[0].(map[string]any)["urls"].([]any)[0] != "stun:stun.example.com:3478" {

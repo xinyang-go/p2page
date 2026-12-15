@@ -22,7 +22,7 @@ func TestBuildRequestRewritesAndSanitizes(t *testing.T) {
 		sid:            "sid",
 		upstreamBase:   "http://127.0.0.1:18099/base",
 		upstreamOrigin: "http://127.0.0.1:18099",
-		publicOrigin:   "https://app-user.yuzi.win",
+		publicOrigin:   "https://app-user.example.test",
 	}
 	st := &httpStream{
 		sess: sess,
@@ -32,8 +32,8 @@ func TestBuildRequestRewritesAndSanitizes(t *testing.T) {
 			Method: "POST",
 			URL:    "/path?x=1&y=a%20b",
 			Headers: []protocol.HeaderPair{
-				{"referer", "https://app-user.yuzi.win/page?q=1"},
-				{"origin", "https://app-user.yuzi.win"},
+				{"referer", "https://app-user.example.test/page?q=1"},
+				{"origin", "https://app-user.example.test"},
 				{"cookie", "a=1; b=2"},
 				{"connection", "keep-alive"},
 				{"content-length", "5"},
@@ -44,7 +44,7 @@ func TestBuildRequestRewritesAndSanitizes(t *testing.T) {
 			},
 			HasBody:       true,
 			ContentLength: 5,
-			PublicOrigin:  "https://app-user.yuzi.win",
+			PublicOrigin:  "https://app-user.example.test",
 		},
 	}
 	req, err := st.buildRequest(strings.NewReader("hello"), 5)
@@ -75,7 +75,7 @@ func TestBuildRequestRewritesAndSanitizes(t *testing.T) {
 	if got := req.Header.Get("Connection"); got != "" {
 		t.Fatalf("hop-by-hop header leaked: %q", got)
 	}
-	if got := req.Header.Get("X-Forwarded-Host"); got != "app-user.yuzi.win" {
+	if got := req.Header.Get("X-Forwarded-Host"); got != "app-user.example.test" {
 		t.Fatalf("x-forwarded-host = %q", got)
 	}
 	if got := req.Header.Get("X-Forwarded-Proto"); got != "https" {
@@ -87,8 +87,8 @@ func TestBuildRequestRewritesAndSanitizes(t *testing.T) {
 }
 
 func TestResponseHeadersRewriteAndPreserveCookies(t *testing.T) {
-	sess := &session{agent: &Agent{log: testLogger()}, upstreamOrigin: "http://127.0.0.1:18099", publicOrigin: "https://app-user.yuzi.win"}
-	st := &httpStream{sess: sess, meta: protocol.OpenRequest{PublicOrigin: "https://app-user.yuzi.win"}}
+	sess := &session{agent: &Agent{log: testLogger()}, upstreamOrigin: "http://127.0.0.1:18099", publicOrigin: "https://app-user.example.test"}
+	st := &httpStream{sess: sess, meta: protocol.OpenRequest{PublicOrigin: "https://app-user.example.test"}}
 	resp := &http.Response{
 		StatusCode:    200,
 		ContentLength: 5,
@@ -105,7 +105,7 @@ func TestResponseHeadersRewriteAndPreserveCookies(t *testing.T) {
 	for _, h := range headers {
 		seen[h[0]] = append(seen[h[0]], h[1])
 	}
-	if got := seen["location"]; len(got) != 1 || got[0] != "https://app-user.yuzi.win/login?next=1" {
+	if got := seen["location"]; len(got) != 1 || got[0] != "https://app-user.example.test/login?next=1" {
 		t.Fatalf("location = %v", got)
 	}
 	if got := seen["set-cookie"]; len(got) != 2 || got[0] != "a=1; Path=/" || got[1] != "b=2; Path=/; HttpOnly" {
@@ -124,14 +124,14 @@ func TestResponseHeadersRewriteAndPreserveCookies(t *testing.T) {
 
 func TestRewriteOriginOnlySameOrigin(t *testing.T) {
 	cases := map[string]string{
-		"http://127.0.0.1:18099":         "https://app-user.yuzi.win",
-		"http://127.0.0.1:18099/a/b?x=1": "https://app-user.yuzi.win/a/b?x=1",
+		"http://127.0.0.1:18099":         "https://app-user.example.test",
+		"http://127.0.0.1:18099/a/b?x=1": "https://app-user.example.test/a/b?x=1",
 		"https://external.example/a":     "https://external.example/a",
 		"/relative/path":                 "/relative/path",
 		"http://127.0.0.1:180990/x":      "http://127.0.0.1:180990/x",
 	}
 	for in, want := range cases {
-		if got := rewriteOrigin(in, "http://127.0.0.1:18099", "https://app-user.yuzi.win"); got != want {
+		if got := rewriteOrigin(in, "http://127.0.0.1:18099", "https://app-user.example.test"); got != want {
 			t.Fatalf("rewriteOrigin(%q) = %q, want %q", in, got, want)
 		}
 	}

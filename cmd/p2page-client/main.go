@@ -36,13 +36,13 @@ func envBool(key string) bool {
 func main() {
 	var (
 		showVersion = flag.Bool("version", false, "print version and exit")
-		serverURL   = flag.String("server", envOr("P2PAGE_SERVER", ""), "public p2page server URL, e.g. https://yuzi.win")
+		serverURL   = flag.String("server", envOr("P2PAGE_SERVER", ""), "public p2page server URL, e.g. https://example.com")
 		token       = flag.String("token", envOr("P2PAGE_TOKEN", ""), "client access token from the dashboard")
 		logLevel    = flag.String("log-level", envOr("P2PAGE_LOG_LEVEL", "info"), "log level: debug, info, warn, error")
 	)
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "p2page-client %s\n\n", version)
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage:\n  p2page-client --server https://yuzi.win --token p2p_xxx\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage:\n  p2page-client --server https://example.com --token p2p_xxx\n\n")
 		fmt.Fprintf(flag.CommandLine.Output(), "Environment variables P2PAGE_SERVER and P2PAGE_TOKEN can be used instead of flags.\n\nOptions:\n")
 		flag.PrintDefaults()
 	}

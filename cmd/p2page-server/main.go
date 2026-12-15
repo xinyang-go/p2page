@@ -35,7 +35,7 @@ func main() {
 	var (
 		showVersion = flag.Bool("version", false, "print version and exit")
 		listen      = flag.String("listen", envOr("P2PAGE_LISTEN", "127.0.0.1:8000"), "HTTP listen address")
-		domain      = flag.String("domain", envOr("P2PAGE_DOMAIN", "yuzi.win"), "base domain; apps are served at <app>-<user>.<domain>")
+		domain      = flag.String("domain", envOr("P2PAGE_DOMAIN", ""), "base domain, e.g. example.com; apps are served at <app>-<user>.<domain> (required)")
 		scheme      = flag.String("public-scheme", envOr("P2PAGE_PUBLIC_SCHEME", "https"), "public URL scheme (http or https)")
 		publicPort  = flag.String("public-port", envOr("P2PAGE_PUBLIC_PORT", ""), "optional public port for non-default deployments")
 		dataDir     = flag.String("data-dir", envOr("P2PAGE_DATA_DIR", "./data"), "directory for the SQLite database")
@@ -48,6 +48,10 @@ func main() {
 	if *showVersion {
 		fmt.Println("p2page-server", version)
 		return
+	}
+	if strings.TrimSpace(*domain) == "" {
+		fmt.Fprintln(os.Stderr, "error: --domain (or P2PAGE_DOMAIN) is required")
+		os.Exit(2)
 	}
 	cfg := server.Config{
 		Listen:           *listen,

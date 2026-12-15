@@ -1,0 +1,15 @@
+# Cloudflare Tunnel ingress example for P2Page.
+# Replace <tunnel-id> and example.com with your own values.
+#
+# 1. Install cloudflared and create/authenticate a tunnel.
+# 2. Route DNS for example.com and *.example.com to the tunnel.
+# 3. Run: cloudflared tunnel --config /etc/cloudflared/config.yml run
+tunnel: <tunnel-id>
+credentials-file: /etc/cloudflared/<tunnel-id>.json
+
+ingress:
+  - hostname: "*.example.com"
+    service: http://localhost:8000
+  - hostname: example.com
+    service: http://localhost:8000
+  - service: http_status:404
