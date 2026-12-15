@@ -54,7 +54,9 @@ internal/store          SQLite 数据层（用户/邀请码/客户端/应用/会
 internal/server         HTTP 路由、API、信令 Hub、应用域名分发、WebSocket
 internal/web            内嵌后台页面、引导页、Service Worker 与 runtime
 internal/client         信令重连、WebRTC 会话、HTTP 流代理、WebSocket 代理
-deploy/                 systemd unit、环境变量与 Cloudflare Tunnel 示例
+Dockerfile              多阶段构建（server / client 两个镜像目标）
+.github/workflows/ci.yml  GitHub Actions：测试并构建/推送 GHCR 镜像
+deploy/                 systemd unit、环境变量、Docker Compose 与 Cloudflare Tunnel 示例
 test/e2e/upstream       浏览器端到端测试使用的本地上游应用
 ```
 
@@ -215,6 +217,49 @@ sudo systemctl enable --now p2page-client
 - TURN 地址格式：`turn:host:port?transport=udp`、`turn:host:port?transport=tcp`、`turns:host:port`，必须填写用户名和凭据。
 - 双方都无法直连时流量经 TURN 转发，带宽受 TURN 服务器限制，但不经过 P2Page server；悬浮球会显示「转发」。
 
+## Docker 部署
+
+仓库提供多阶段 `Dockerfile`，包含 `server` 与 `client` 两个构建目标，均以非 root 用户运行。GitHub Actions 会在主分支和标签推送时构建多架构镜像（`linux/amd64`、`linux/arm64`）并推送到 GHCR：
+
+- `ghcr.io/xinyang-go/p2page-server:latest`
+- `ghcr.io/xinyang-go/p2page-client:latest`
+
+本地构建：
+
+```bash
+docker build --target server -t p2page-server .
+docker build --target client -t p2page-client .
+```
+
+直接运行：
+
+```bash
+# 公网 server（容器内默认监听 0.0.0.0:8000，数据目录 /var/lib/p2page）
+docker run -d --name p2page-server --restart unless-stopped \
+  -p 127.0.0.1:8000:8000 \
+  -v p2page-data:/var/lib/p2page \
+  -e P2PAGE_DOMAIN=example.com \
+  -e P2PAGE_ADMIN_PASSWORD='ChangeMe123!' \
+  ghcr.io/xinyang-go/p2page-server:latest
+
+# 内网 client（只发起出站连接，不监听端口）
+docker run -d --name p2page-client --restart unless-stopped \
+  -e P2PAGE_SERVER=https://example.com \
+  -e P2PAGE_TOKEN=p2p_xxx \
+  ghcr.io/xinyang-go/p2page-client:latest
+```
+
+也可以参考 `deploy/docker-compose.example.yml`：
+
+```bash
+cp deploy/docker-compose.example.yml docker-compose.yml
+# 按需编辑环境变量后，只启动当前机器需要的服务
+docker compose up -d p2page-server
+docker compose up -d p2page-client
+```
+
+> Docker 部署时容器内必须监听 `0.0.0.0:8000` 才能接收映射流量；对外建议仅绑定 `127.0.0.1:8000` 供本机 cloudflared 或其他反向代理访问，不要直接暴露到公网。
+
 ## 配置项
 
 ### p2page-server
@@ -300,6 +345,8 @@ go vet ./...
 - 客户端请求头改写、响应头/重定向处理、请求体 Content-Length、WebSocket 分片重组。
 
 浏览器端到端验证可使用 `test/e2e/upstream` 作为上游应用，然后用 Playwright、chromedp 或其他浏览器自动化工具验证完整页面交互。
+
+GitHub Actions（`.github/workflows/ci.yml`）会在提交和 Pull Request 时运行 `go vet ./...` 与 `go test -race ./...`，并构建 `server` / `client` 两个 Docker 镜像；推送到 `main` 或 `v*` 标签时会登录 GHCR 并推送镜像，Pull Request 仅做构建验证不推送。
 
 ## 许可
 

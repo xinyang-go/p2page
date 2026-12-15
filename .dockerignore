@@ -1,0 +1,10 @@
+.git
+.github
+bin
+data
+*.db
+*.db-shm
+*.db-wal
+*.log
+.DS_Store
+test/e2e/node_modules

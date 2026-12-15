@@ -1,0 +1,39 @@
+# Example Docker Compose deployment for P2Page.
+#
+# The server normally runs on the public host behind a reverse proxy / Cloudflare
+# Tunnel and should only be published on loopback (127.0.0.1).
+# The client should run on the intranet host that can reach the upstream apps.
+# Start only the service you need, e.g.:
+#   docker compose up -d p2page-server
+#   docker compose up -d p2page-client
+
+services:
+  p2page-server:
+    image: ghcr.io/xinyang-go/p2page-server:latest
+    container_name: p2page-server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      P2PAGE_DOMAIN: ${P2PAGE_DOMAIN:-example.com}
+      P2PAGE_PUBLIC_SCHEME: ${P2PAGE_PUBLIC_SCHEME:-https}
+      P2PAGE_LOG_LEVEL: ${P2PAGE_LOG_LEVEL:-info}
+      P2PAGE_ADMIN_USERNAME: ${P2PAGE_ADMIN_USERNAME:-admin}
+      P2PAGE_ADMIN_DISPLAY_NAME: ${P2PAGE_ADMIN_DISPLAY_NAME:-Administrator}
+      # Only used on first start (empty database); remove after initialization.
+      P2PAGE_ADMIN_PASSWORD: ${P2PAGE_ADMIN_PASSWORD:?set P2PAGE_ADMIN_PASSWORD}
+    volumes:
+      - p2page-data:/var/lib/p2page
+
+  p2page-client:
+    image: ghcr.io/xinyang-go/p2page-client:latest
+    container_name: p2page-client
+    restart: unless-stopped
+    environment:
+      P2PAGE_SERVER: ${P2PAGE_SERVER:-https://example.com}
+      P2PAGE_TOKEN: ${P2PAGE_TOKEN:?set P2PAGE_TOKEN}
+      P2PAGE_LOG_LEVEL: ${P2PAGE_CLIENT_LOG_LEVEL:-info}
+      P2PAGE_CLIENT_INSECURE_UPSTREAM: ${P2PAGE_CLIENT_INSECURE_UPSTREAM:-}
+
+volumes:
+  p2page-data:
