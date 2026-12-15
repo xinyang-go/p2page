@@ -5,7 +5,7 @@
  */
 'use strict';
 
-const ASSET_VERSION = '2';
+const ASSET_VERSION = '3';
 const DB_NAME = 'p2page-sw-v1';
 const STORE_NAME = 'kv';
 

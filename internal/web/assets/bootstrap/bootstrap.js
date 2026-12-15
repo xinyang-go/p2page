@@ -309,11 +309,27 @@
       if (!window.RTCPeerConnection) throw new Error('当前浏览器不支持 WebRTC');
       let reg;
       try {
-        reg = await navigator.serviceWorker.register('/_p2page/sw.js', { scope: '/' });
+        reg = await navigator.serviceWorker.register('/_p2page/sw.js?v=3', { scope: '/', updateViaCache: 'none' });
+        try { await reg.update(); } catch (_) {}
       } catch (err) {
         throw new Error('Service Worker 注册失败：' + ((err && err.message) || '未知错误'));
       }
       const readyReg = await navigator.serviceWorker.ready;
+      // If an updated worker is installing/activating after a deployment, wait
+      // for it to take over before loading the proxied app so the app never
+      // runs with stale runtime.js from an older worker.
+      const pendingWorker = reg.installing || reg.waiting;
+      if (pendingWorker && navigator.serviceWorker.controller) {
+        await new Promise((resolve) => {
+          let done = false;
+          const finish = () => { if (done) return; done = true; resolve(); };
+          pendingWorker.addEventListener('statechange', () => {
+            if (pendingWorker.state === 'activated' || pendingWorker.state === 'redundant') finish();
+          });
+          navigator.serviceWorker.addEventListener('controllerchange', finish, { once: true });
+          setTimeout(finish, 4000);
+        });
+      }
       if (!navigator.serviceWorker.controller) {
         await new Promise((resolve) => {
           let done = false;
