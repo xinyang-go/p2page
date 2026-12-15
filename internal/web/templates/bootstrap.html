@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <title>P2Page</title>
+  <link rel="icon" href="/_p2page/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/_p2page/bootstrap.css?v=1">
+</head>
+<body>
+  <iframe id="p2page-frame" class="app-frame" title="Application" allow="camera; microphone; display-capture; clipboard-read; clipboard-write; fullscreen; autoplay; geolocation; serial; usb; bluetooth" allowfullscreen></iframe>
+
+  <div id="p2page-overlay" class="overlay" role="status" aria-live="polite">
+    <div class="overlay-card">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="34" height="34" fill="none">
+          <circle cx="14" cy="24" r="6" fill="currentColor"/>
+          <circle cx="34" cy="13" r="5" fill="currentColor" opacity=".86"/>
+          <circle cx="34" cy="35" r="5" fill="currentColor" opacity=".86"/>
+          <path d="M19 21.5 29.5 15M19 26.5l10.5 6.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div id="p2page-ov-spinner" class="spinner" aria-hidden="true"></div>
+      <h1 id="p2page-ov-title">正在建立 P2P 连接</h1>
+      <p id="p2page-ov-detail">正在获取连接凭证…</p>
+      <div id="p2page-ov-actions" class="ov-actions" hidden>
+        <button id="p2page-ov-retry" class="btn btn-primary" type="button">立即重试</button>
+        <a id="p2page-ov-login" class="btn btn-primary" href="/login" hidden>前往登录</a>
+      </div>
+      <p class="ov-hint">应用数据通过端到端加密的 WebRTC 通道直接传输，不经过公网服务器。</p>
+    </div>
+  </div>
+
+  <div id="p2page-panel-scrim" class="panel-scrim" hidden></div>
+  <div id="p2page-panel" class="fab-panel" hidden role="dialog" aria-label="连接状态详情">
+    <div class="panel-head">
+      <div class="panel-brand">连接状态</div>
+      <span id="p2page-panel-status" class="status-pill" data-status="connecting">连接中</span>
+    </div>
+    <div id="p2page-panel-app" class="panel-app">—</div>
+    <dl class="panel-grid">
+      <div><dt>传输方式</dt><dd id="p2page-panel-mode">—</dd></div>
+      <div><dt>往返延迟</dt><dd id="p2page-panel-rtt">—</dd></div>
+      <div><dt>流量（发送 / 接收）</dt><dd id="p2page-panel-traffic">—</dd></div>
+    </dl>
+    <div class="panel-actions">
+      <button id="p2page-btn-refresh" class="btn btn-tonal" type="button">刷新应用</button>
+      <button id="p2page-btn-reconnect" class="btn btn-outlined" type="button">重新连接</button>
+    </div>
+  </div>
+
+  <div id="p2page-fab" class="fab" role="button" tabindex="0" aria-label="P2P 连接状态，点击查看详情，可拖动" aria-expanded="false" data-status="connecting">
+    <span class="fab-dot" aria-hidden="true"></span>
+    <span class="fab-text">
+      <span id="p2page-fab-label" class="fab-label">连接中</span>
+      <span id="p2page-fab-rtt" class="fab-rtt" hidden></span>
+    </span>
+    <svg class="fab-grip" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="9" cy="7" r="1.5"/><circle cx="15" cy="7" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="17" r="1.5"/><circle cx="15" cy="17" r="1.5"/></svg>
+  </div>
+
+  <div id="p2page-toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/_p2page/bootstrap.js?v=1"></script>
+</body>
+</html>

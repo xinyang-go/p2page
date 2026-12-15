@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <title>P2Page 控制台</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <div id="boot-splash" class="boot-splash" role="status" aria-live="polite">
+    <div class="boot-logo" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="34" height="34" fill="none">
+        <circle cx="14" cy="24" r="6" fill="currentColor"/>
+        <circle cx="34" cy="13" r="5" fill="currentColor" opacity=".86"/>
+        <circle cx="34" cy="35" r="5" fill="currentColor" opacity=".86"/>
+        <path d="M19 21.5 29.5 15M19 26.5l10.5 6.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div class="spinner"></div>
+    <p>正在加载 P2Page 控制台…</p>
+  </div>
+  <div id="app" hidden></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>
