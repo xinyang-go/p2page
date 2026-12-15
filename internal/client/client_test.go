@@ -47,7 +47,7 @@ func TestBuildRequestRewritesAndSanitizes(t *testing.T) {
 			PublicOrigin:  "https://app-user.yuzi.win",
 		},
 	}
-	req, err := st.buildRequest(strings.NewReader("hello"))
+	req, err := st.buildRequest(strings.NewReader("hello"), 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,5 +168,29 @@ func TestWSReceiveReassembly(t *testing.T) {
 	ws.receiveFromBrowser(protocol.TypeWSDataBin, append([]byte{0}, 'b'))
 	if !ws.closed.Load() {
 		t.Fatal("type mismatch should close websocket")
+	}
+}
+
+func TestUnknownLengthSmallBodyBufferedWithContentLength(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st := newHTTPStream(&session{agent: &Agent{log: testLogger()}}, 7, protocol.OpenRequest{
+		Method:        "POST",
+		URL:           "/cgi-bin/luci/",
+		HasBody:       true,
+		ContentLength: -1,
+	}, ctx, cancel)
+	planCh := make(chan requestBodyPlan, 1)
+	go st.prepareRequestBody(planCh)
+	st.enqueueReqData([]byte("luci_username=root&"))
+	st.enqueueReqData([]byte("luci_password=secret"))
+	st.enqueueReqEnd()
+	plan := <-planCh
+	if plan.contentLength != int64(len("luci_username=root&luci_password=secret")) {
+		t.Fatalf("contentLength = %d", plan.contentLength)
+	}
+	got, err := io.ReadAll(plan.reader)
+	if err != nil || string(got) != "luci_username=root&luci_password=secret" {
+		t.Fatalf("body = %q err=%v", got, err)
 	}
 }

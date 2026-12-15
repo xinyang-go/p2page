@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -145,19 +146,95 @@ func (st *httpStream) pumpRequestBody(pw *io.PipeWriter) {
 	}
 }
 
-func (st *httpStream) run() {
-	defer st.shutdown()
-	var body io.Reader
-	if st.meta.HasBody {
+type requestBodyPlan struct {
+	reader        io.Reader
+	contentLength int64
+}
+
+// prepareRequestBody feeds the upstream request body. When the browser cannot
+// tell us a Content-Length, small bodies (login forms, JSON API calls, etc.)
+// are buffered and replayed with an exact Content-Length because some embedded
+// HTTP servers (notably uhttpd/LuCI) reject chunked request bodies. Larger
+// bodies switch to chunked streaming once they exceed the initial window.
+func (st *httpStream) prepareRequestBody(planCh chan<- requestBodyPlan) {
+	deliver := func(plan requestBodyPlan) bool {
+		select {
+		case planCh <- plan:
+			return true
+		case <-st.ctx.Done():
+			return false
+		}
+	}
+	if st.meta.ContentLength >= 0 {
 		pr, pw := io.Pipe()
 		st.setPipeWriter(pw)
-		body = pr
-		go st.pumpRequestBody(pw)
+		if !deliver(requestBodyPlan{reader: pr, contentLength: st.meta.ContentLength}) {
+			_ = pw.CloseWithError(errStreamClosed)
+			return
+		}
+		st.pumpRequestBody(pw)
+		return
 	}
-	// Allow the browser to start uploading the request body immediately.
-	st.sess.sendWindow(protocol.TypeReqWindow, st.id, protocol.DefaultRequestWindow)
 
-	req, err := st.buildRequest(body)
+	limit := int(protocol.DefaultRequestWindow)
+	buf := make([]byte, 0, 4096)
+	for {
+		select {
+		case <-st.ctx.Done():
+			return
+		case ev := <-st.reqCh:
+			if ev.end {
+				if len(buf) == 0 {
+					deliver(requestBodyPlan{reader: http.NoBody, contentLength: 0})
+				} else {
+					deliver(requestBodyPlan{reader: bytes.NewReader(buf), contentLength: int64(len(buf))})
+				}
+				return
+			}
+			buf = append(buf, ev.data...)
+			if len(buf) < limit {
+				continue
+			}
+			// Larger than the initial window: switch to chunked streaming.
+			pr, pw := io.Pipe()
+			st.setPipeWriter(pw)
+			if !deliver(requestBodyPlan{reader: pr, contentLength: -1}) {
+				_ = pw.CloseWithError(errStreamClosed)
+				return
+			}
+			if _, err := pw.Write(buf); err != nil {
+				st.shutdown()
+				return
+			}
+			if st.closed.Load() {
+				return
+			}
+			// The browser spent its initial window on the buffered bytes.
+			st.sess.sendWindow(protocol.TypeReqWindow, st.id, uint32(len(buf)))
+			st.pumpRequestBody(pw)
+			return
+		}
+	}
+}
+
+func (st *httpStream) run() {
+	defer st.shutdown()
+	bodyCh := make(chan requestBodyPlan, 1)
+	if st.meta.HasBody {
+		go st.prepareRequestBody(bodyCh)
+		// Allow the browser to start uploading the request body immediately.
+		st.sess.sendWindow(protocol.TypeReqWindow, st.id, protocol.DefaultRequestWindow)
+	} else {
+		bodyCh <- requestBodyPlan{}
+	}
+	var plan requestBodyPlan
+	select {
+	case plan = <-bodyCh:
+	case <-st.ctx.Done():
+		return
+	}
+
+	req, err := st.buildRequest(plan.reader, plan.contentLength)
 	if err != nil {
 		st.sess.abortResponse(st.id, "无法构造上游请求")
 		st.sess.log().Warn("build upstream request failed", "sid", st.sess.sid, "error", err)
@@ -216,15 +293,15 @@ func (st *httpStream) run() {
 	}
 }
 
-func (st *httpStream) buildRequest(body io.Reader) (*http.Request, error) {
+func (st *httpStream) buildRequest(body io.Reader, contentLength int64) (*http.Request, error) {
 	target := st.sess.upstreamBase + st.meta.URL
 	req, err := http.NewRequestWithContext(st.ctx, st.meta.Method, target, body)
 	if err != nil {
 		return nil, err
 	}
 	if st.meta.HasBody {
-		if st.meta.ContentLength >= 0 {
-			req.ContentLength = st.meta.ContentLength
+		if contentLength >= 0 {
+			req.ContentLength = contentLength
 		} else {
 			req.ContentLength = -1
 		}
