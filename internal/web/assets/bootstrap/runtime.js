@@ -187,6 +187,53 @@
   notifyParent();
 
   // -------------------------------------------------------------------------
+  // Native <a download> navigations bypass Service Workers in Chromium.
+  // Rewrite same-origin download links through a marked iframe navigation so
+  // sw.js can fetch the file over WebRTC and attach Content-Disposition.
+  // -------------------------------------------------------------------------
+  function startTunneledDownload(anchor) {
+    try {
+      if (!anchor || !anchor.hasAttribute || !anchor.hasAttribute('download')) return false;
+      const rawHref = anchor.getAttribute('href') || '';
+      if (!rawHref) return false;
+      const resolved = new URL(rawHref, location.href);
+      if (resolved.origin !== location.origin || (resolved.protocol !== 'http:' && resolved.protocol !== 'https:')) return false;
+      let filename = (anchor.getAttribute('download') || '').trim();
+      if (!filename) {
+        try {
+          const base = resolved.pathname.split('/').filter(Boolean).pop() || 'download';
+          filename = decodeURIComponent(base);
+        } catch (_) {
+          filename = 'download';
+        }
+      }
+      const marker = '__p2page_download=' + encodeURIComponent(filename || '1');
+      const search = resolved.search ? resolved.search + '&' + marker : '?' + marker;
+      location.assign(resolved.pathname + search + resolved.hash);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const target = event.target;
+    const anchor = target && target.closest ? target.closest('a[download]') : null;
+    if (!anchor) return;
+    if (startTunneledDownload(anchor)) event.preventDefault();
+  }, false);
+
+  try {
+    const nativeAnchorClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function (...args) {
+      if (this.hasAttribute && this.hasAttribute('download') && startTunneledDownload(this)) return;
+      return nativeAnchorClick.apply(this, args);
+    };
+  } catch (_) {}
+
+  // -------------------------------------------------------------------------
   // WebSocket polyfill tunneled over the P2P data channel
   // -------------------------------------------------------------------------
   const NativeWebSocket = window.WebSocket;

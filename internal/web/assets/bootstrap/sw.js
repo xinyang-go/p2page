@@ -365,11 +365,11 @@ self.addEventListener('fetch', (event) => {
   }));
 });
 
-function stripMarkerParam(pathname, search) {
+function stripInternalParams(pathname, search) {
   if (!search || search.length <= 1) return pathname;
   const raw = search.slice(1);
   const parts = raw.split('&');
-  const kept = parts.filter((p) => !p.startsWith('__p2page_bridge='));
+  const kept = parts.filter((p) => !p.startsWith('__p2page_bridge=') && !p.startsWith('__p2page_download='));
   return pathname + (kept.length ? '?' + kept.join('&') : '');
 }
 
@@ -460,6 +460,7 @@ async function handleProxyFetch(event) {
   const st = await getState();
   const hasMarker = url.searchParams.has('__p2page_bridge');
   const marker = hasMarker ? (url.searchParams.get('__p2page_bridge') || '') : '';
+  const downloadMarker = url.searchParams.has('__p2page_download') ? (url.searchParams.get('__p2page_download') || '') : null;
 
   // Resolve which top-level bridge/client this request belongs to.
   let bridgeId = '';
@@ -505,7 +506,7 @@ async function handleProxyFetch(event) {
     try { await persistCore(); } catch (_) {}
   }
 
-  const upstreamPath = stripMarkerParam(url.pathname, url.search);
+  const upstreamPath = stripInternalParams(url.pathname, url.search);
   const now = nowSec();
   const cookieHeader = cookieHeaderFor(st, url.pathname, self.location.protocol === 'https:', now);
 
@@ -539,12 +540,13 @@ async function handleProxyFetch(event) {
     public_origin: self.location.origin
   };
 
-  return await performTunnelFetch(event, chosen.client, requestMeta, url, st, bridgeId, hasBody);
+  return await performTunnelFetch(event, chosen.client, requestMeta, url, st, bridgeId, hasBody, downloadMarker);
 }
 
-function performTunnelFetch(event, bridgeClient, requestMeta, url, st, bridgeId, hasBody) {
+function performTunnelFetch(event, bridgeClient, requestMeta, url, st, bridgeId, hasBody, downloadMarker) {
   const req = event.request;
   const isNav = req.mode === 'navigate';
+  const isDownload = downloadMarker !== null;
 
   const channel = new MessageChannel();
   const port = channel.port1;
@@ -715,11 +717,11 @@ function performTunnelFetch(event, bridgeClient, requestMeta, url, st, bridgeId,
     const noBody = req.method === 'HEAD' || safeStatus === 204 || safeStatus === 205 ||
       safeStatus === 304 || (safeStatus >= 300 && safeStatus < 400);
     const isHtml = ct.includes('text/html') || ct.includes('application/xhtml+xml');
-    const isHtmlDoc = isNav && isHtml && safeStatus >= 200 && safeStatus < 300;
+    const isHtmlDoc = !isDownload && isNav && isHtml && safeStatus >= 200 && safeStatus < 300;
 
     let nextMode = 'stream';
     if (noBody) nextMode = 'none';
-    else if (!identityEncoding) nextMode = 'stream';
+    else if (isDownload || !identityEncoding) nextMode = 'stream';
     else if (isHtmlDoc) nextMode = (declaredLen >= 0 && declaredLen > HTML_LIMIT) ? 'stream' : 'html';
     else if (isRewritableType(ct)) nextMode = (declaredLen >= 0 && declaredLen > TEXT_LIMIT) ? 'stream' : 'rewrite';
 
@@ -735,6 +737,22 @@ function performTunnelFetch(event, bridgeClient, requestMeta, url, st, bridgeId,
         value = rewriteResponseOrigins(value, cfg);
       }
       try { respHeaders.append(lk, value); } catch (_) {}
+    }
+    if (isDownload) {
+      const existingCD = (hmap['content-disposition'] && hmap['content-disposition'][0]) || '';
+      if (!/attachment/i.test(existingCD)) {
+        let filename = downloadMarker && downloadMarker !== '1' ? downloadMarker : '';
+        if (!filename) {
+          try {
+            const base = url.pathname.split('/').filter(Boolean).pop() || 'download';
+            filename = decodeURIComponent(base);
+          } catch (_) { filename = 'download'; }
+        }
+        filename = String(filename).replace(/[\r\n"\\/]/g, '_').slice(0, 180) || 'download';
+        const ascii = filename.replace(/[^\x20-\x7e]/g, '_');
+        const encoded = encodeURIComponent(filename).replace(/['()]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+        respHeaders.set('content-disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`);
+      }
     }
 
     mode = nextMode;
