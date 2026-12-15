@@ -462,6 +462,57 @@ func TestHTTPAPIsAndHostRouting(t *testing.T) {
 	}
 }
 
+func TestLegacyAssetsAndUpstreamServiceWorkerScripts(t *testing.T) {
+	e := newTestEnv(t)
+	cookie := e.login("admin", "AdminPass123!")
+	clientID, _ := e.createClient(cookie, "Legacy")
+	e.createApp(cookie, "legacyapp", clientID, true)
+
+	// Old cached service workers request /__p2page/worker.js and /_p2/worker.js;
+	// they must receive a valid, self-unregistering JS worker instead of HTML.
+	for _, path := range []string{"/__p2page/worker.js", "/_p2/worker.js"} {
+		resp := e.request(http.MethodGet, "legacyapp-admin.yuzi.win", path, nil, nil)
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Content-Type"), "javascript") {
+			t.Fatalf("%s: status=%d ct=%q", path, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+		if resp.Header.Get("Service-Worker-Allowed") != "/" || !strings.Contains(string(b), "self.registration.unregister()") {
+			t.Fatalf("%s: unexpected worker body/headers: %q %q", path, resp.Header.Get("Service-Worker-Allowed"), string(b))
+		}
+	}
+	// Legacy shell URLs return a cleanup page that redirects to the new bootstrap.
+	for _, path := range []string{"/__p2page/shell", "/_p2/shell"} {
+		resp := e.request(http.MethodGet, "legacyapp-admin.yuzi.win", path, nil, nil)
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || !strings.Contains(string(b), "location.replace('/')") {
+			t.Fatalf("%s: legacy cleanup page missing: %d %q", path, resp.StatusCode, string(b))
+		}
+	}
+	// A request from an upstream app trying to register its own service worker
+	// bypasses our SW and must never receive bootstrap HTML.
+	resp := e.request(http.MethodGet, "legacyapp-admin.yuzi.win", "/web/serviceworker.js", nil, map[string]string{"Sec-Fetch-Dest": "serviceworker"})
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Content-Type"), "javascript") || strings.Contains(string(b), "<!doctype html>") {
+		t.Fatalf("upstream SW script response: %d %q %q", resp.StatusCode, resp.Header.Get("Content-Type"), string(b))
+	}
+	// Other non-document subresource fetches bypassing SW should not get HTML 200.
+	resp = e.request(http.MethodGet, "legacyapp-admin.yuzi.win", "/some/asset.js", nil, map[string]string{"Sec-Fetch-Dest": "script"})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("non-document subresource status = %d", resp.StatusCode)
+	}
+	// Normal document navigation still receives the bootstrap shell.
+	resp = e.request(http.MethodGet, "legacyapp-admin.yuzi.win", "/some/route", nil, map[string]string{"Sec-Fetch-Dest": "document"})
+	b, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(b), "/_p2page/bootstrap.js") {
+		t.Fatalf("bootstrap document response: %d", resp.StatusCode)
+	}
+}
+
 func jsonNumber(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)

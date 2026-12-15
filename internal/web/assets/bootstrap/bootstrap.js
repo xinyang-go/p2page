@@ -301,6 +301,19 @@
   // -------------------------------------------------------------------------
   // Service Worker bridge
   // -------------------------------------------------------------------------
+  async function cleanupLegacyServiceWorkers() {
+    try {
+      if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistrations) return;
+      const regs = await navigator.serviceWorker.getRegistrations();
+      for (const reg of regs) {
+        const script = (reg.active || reg.waiting || reg.installing || {}).scriptURL || '';
+        if (script && !script.includes('/_p2page/sw.js')) {
+          try { await reg.unregister(); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
   function ensureSW() {
     if (swReady) return Promise.resolve();
     if (swSetupPromise) return swSetupPromise;
@@ -325,6 +338,7 @@
         throw new Error('Service Worker 尚未接管页面，请刷新后重试');
       }
       swReady = true;
+      cleanupLegacyServiceWorkers();
     })().catch((err) => {
       swSetupPromise = null;
       throw err;
