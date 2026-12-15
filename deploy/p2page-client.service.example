@@ -1,6 +1,6 @@
-# Example systemd unit for running p2page-client on an intranet machine.
-# Create a dedicated user and put P2PAGE_SERVER / P2PAGE_TOKEN in
-# /etc/p2page/client.env (mode 0600) before enabling this unit.
+# P2Page client systemd unit.
+# Install to /etc/systemd/system/p2page-client.service, put P2PAGE_SERVER /
+# P2PAGE_TOKEN / P2PAGE_LOG_LEVEL in /etc/p2page/client.env (root:p2page, 0640).
 [Unit]
 Description=P2Page Client (intranet WebRTC reverse proxy agent)
 After=network-online.target
@@ -11,14 +11,21 @@ Type=simple
 User=p2page
 Group=p2page
 EnvironmentFile=/etc/p2page/client.env
-ExecStart=/usr/local/bin/p2page-client -server ${P2PAGE_SERVER} -token ${P2PAGE_TOKEN}
+ExecStart=/usr/local/bin/p2page-client -server ${P2PAGE_SERVER} -token ${P2PAGE_TOKEN} -log-level ${P2PAGE_LOG_LEVEL}
 Restart=always
 RestartSec=3
+TimeoutStopSec=10
+LimitNOFILE=65536
 NoNewPrivileges=true
 PrivateTmp=true
+PrivateDevices=true
 ProtectSystem=strict
-ProtectHome=read-only
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
 RestrictSUIDSGID=true
+RestrictRealtime=true
 LockPersonality=true
 
 [Install]
