@@ -20,16 +20,24 @@ func (s *Server) serveAppEmbeds(w http.ResponseWriter, r *http.Request) bool {
 	case "/_p2page/sw.js":
 		file, contentType = "sw.js", "application/javascript; charset=utf-8"
 		extra["Service-Worker-Allowed"] = "/"
-		extra["Cache-Control"] = "no-cache, no-store, must-revalidate"
+		extra["Cache-Control"] = "no-store, no-cache, must-revalidate"
+		extra["CDN-Cache-Control"] = "no-store"
+		extra["Cloudflare-CDN-Cache-Control"] = "no-store"
 	case "/_p2page/runtime.js":
 		file, contentType = "runtime.js", "application/javascript; charset=utf-8"
-		extra["Cache-Control"] = "no-cache"
+		extra["Cache-Control"] = "no-store, no-cache, must-revalidate"
+		extra["CDN-Cache-Control"] = "no-store"
+		extra["Cloudflare-CDN-Cache-Control"] = "no-store"
 	case "/_p2page/bootstrap.js":
 		file, contentType = "bootstrap.js", "application/javascript; charset=utf-8"
-		extra["Cache-Control"] = "no-cache"
+		extra["Cache-Control"] = "no-store, no-cache, must-revalidate"
+		extra["CDN-Cache-Control"] = "no-store"
+		extra["Cloudflare-CDN-Cache-Control"] = "no-store"
 	case "/_p2page/bootstrap.css":
 		file, contentType = "bootstrap.css", "text/css; charset=utf-8"
-		extra["Cache-Control"] = "no-cache"
+		extra["Cache-Control"] = "no-store, no-cache, must-revalidate"
+		extra["CDN-Cache-Control"] = "no-store"
+		extra["Cloudflare-CDN-Cache-Control"] = "no-store"
 	case "/_p2page/favicon.svg":
 		file, contentType = "favicon.svg", "image/svg+xml"
 		extra["Cache-Control"] = "public, max-age=3600"

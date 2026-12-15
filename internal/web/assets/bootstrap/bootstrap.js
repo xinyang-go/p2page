@@ -307,23 +307,43 @@
     swSetupPromise = (async () => {
       if (!('serviceWorker' in navigator)) throw new Error('当前浏览器不支持 Service Worker，无法代理应用请求');
       if (!window.RTCPeerConnection) throw new Error('当前浏览器不支持 WebRTC');
+      let reg;
       try {
-        await navigator.serviceWorker.register('/_p2page/sw.js', { scope: '/' });
+        reg = await navigator.serviceWorker.register('/_p2page/sw.js', { scope: '/' });
       } catch (err) {
         throw new Error('Service Worker 注册失败：' + ((err && err.message) || '未知错误'));
       }
-      await navigator.serviceWorker.ready;
+      const readyReg = await navigator.serviceWorker.ready;
       if (!navigator.serviceWorker.controller) {
         await new Promise((resolve) => {
           let done = false;
           const finish = () => { if (done) return; done = true; resolve(); };
           navigator.serviceWorker.addEventListener('controllerchange', finish, { once: true });
-          setTimeout(finish, 3500);
+          const active = readyReg.active || (reg && reg.active);
+          if (active) {
+            try {
+              const ch = new MessageChannel();
+              ch.port1.onmessage = finish;
+              active.postMessage({ type: 'p2page-claim' }, [ch.port2]);
+            } catch (_) { finish(); }
+          }
+          setTimeout(finish, 2500);
         });
       }
       if (!navigator.serviceWorker.controller) {
+        // Browsers bypass the SW controller during a hard reload. If the
+        // active worker could not claim this page, do one soft reload (which
+        // will be controlled) guarded by a session flag to avoid loops.
+        let reloaded = false;
+        try { reloaded = sessionStorage.getItem('__p2page_sw_reload') === '1'; } catch (_) {}
+        if (!reloaded) {
+          try { sessionStorage.setItem('__p2page_sw_reload', '1'); } catch (_) {}
+          location.reload();
+          return new Promise(() => {});
+        }
         throw new Error('Service Worker 尚未接管页面，请刷新后重试');
       }
+      try { sessionStorage.removeItem('__p2page_sw_reload'); } catch (_) {}
       swReady = true;
     })().catch((err) => {
       swSetupPromise = null;

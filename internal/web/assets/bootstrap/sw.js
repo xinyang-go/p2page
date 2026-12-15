@@ -5,7 +5,7 @@
  */
 'use strict';
 
-const ASSET_VERSION = '1';
+const ASSET_VERSION = '2';
 const DB_NAME = 'p2page-sw-v1';
 const STORE_NAME = 'kv';
 
@@ -314,6 +314,16 @@ async function handlePageMessage(event) {
       const path = typeof msg.path === 'string' && msg.path.startsWith('/') ? msg.path : '/';
       const cookie = cookieHeaderFor(st, path, self.location.protocol === 'https:', nowSec());
       if (event.ports && event.ports[0]) event.ports[0].postMessage({ cookie });
+      return;
+    }
+    case 'p2page-claim': {
+      // Hard reloads (Ctrl+Shift+R) load the page without an active SW
+      // controller even though this worker is already active; claim it so
+      // the bootstrap page can proceed without requiring another reload.
+      try { await self.clients.claim(); } catch (_) {}
+      if (event.ports && event.ports[0]) {
+        try { event.ports[0].postMessage({ ok: true }); } catch (_) {}
+      }
       return;
     }
     default:
