@@ -31,7 +31,7 @@ func main() {
 		}
 		log.Printf("%s %s", r.Method, r.URL.RequestURI())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		io.WriteString(w, `<!doctype html><html><head><meta charset="utf-8"><title>Upstream Test App</title><link rel="stylesheet" href="/style.css"></head><body>
+		io.WriteString(w, `<!doctype html><html><head><meta charset="utf-8"><title>Upstream Test App</title><link rel="icon" href="/pixel.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"></head><body>
 <h1 id="title">Upstream Test App</h1>
 <div id="doc-cookie"></div>
 <div id="fetch-result">loading...</div>

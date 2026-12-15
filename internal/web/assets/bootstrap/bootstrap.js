@@ -40,7 +40,9 @@
     appName: '',
     overlayKind: 'hidden',
     loginUrl: null,
-    fatal: false
+    fatal: false,
+    faviconObserver: null,
+    faviconTimer: null
   };
 
   function makeUUID() {
@@ -1210,6 +1212,50 @@
     } catch (_) {}
   }
 
+  function updateTabIconFromFrame() {
+    try {
+      const doc = els.frame.contentDocument;
+      if (!doc) return;
+      const links = Array.from(doc.querySelectorAll('link[rel]'));
+      let chosen = '';
+      for (const link of links) {
+        const rels = (link.getAttribute('rel') || '').toLowerCase().split(/\s+/);
+        if (!rels.includes('icon')) continue;
+        const href = link.href || link.getAttribute('href');
+        if (!href || href === 'about:blank') continue;
+        chosen = href;
+      }
+      if (!chosen || !els.favicon) return;
+      if (els.favicon.href === chosen) return;
+      els.favicon.removeAttribute('type');
+      els.favicon.href = chosen;
+    } catch (_) {}
+  }
+
+  function observeFrameFavicon() {
+    if (state.faviconObserver) {
+      state.faviconObserver.disconnect();
+      state.faviconObserver = null;
+    }
+    let doc;
+    try { doc = els.frame.contentDocument; } catch (_) { return; }
+    if (!doc) return;
+    updateTabIconFromFrame();
+    const target = doc.head || doc.documentElement;
+    if (!target || typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(() => {
+      if (state.faviconTimer) clearTimeout(state.faviconTimer);
+      state.faviconTimer = setTimeout(updateTabIconFromFrame, 40);
+    });
+    observer.observe(target, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['href', 'rel', 'type']
+    });
+    state.faviconObserver = observer;
+  }
+
   function delayForRetry(code, attemptNumber) {
     if (code === 'client_offline') return 3200;
     const base = Math.min(1000 * Math.pow(1.6, Math.max(0, attemptNumber - 1)), 5000);
@@ -1310,6 +1356,11 @@
   function onPageHide() {
     if (pageClosing) return;
     pageClosing = true;
+    if (state.faviconObserver) {
+      state.faviconObserver.disconnect();
+      state.faviconObserver = null;
+    }
+    if (state.faviconTimer) clearTimeout(state.faviconTimer);
     state.epoch++;
     if (state.activeAttempt) {
       try { state.activeAttempt.forceClose(); } catch (_) {}
@@ -1330,6 +1381,7 @@
         hideOverlay();
       }
       syncTopURLFromFrame();
+      observeFrameFavicon();
     });
     window.addEventListener('message', (event) => {
       if (event.origin !== location.origin) return;
@@ -1337,6 +1389,7 @@
       if (!data || data.source !== 'p2page-runtime' || data.type !== 'url') return;
       if (typeof data.url !== 'string' || !data.url.startsWith('/') || data.url.startsWith('//')) return;
       try { history.replaceState(null, '', data.url); } catch (_) {}
+      updateTabIconFromFrame();
     });
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
@@ -1354,6 +1407,7 @@
 
   function boot() {
     els.frame = $('p2page-frame');
+    els.favicon = $('p2page-favicon');
     els.overlay = $('p2page-overlay');
     els.ovTitle = $('p2page-ov-title');
     els.ovDetail = $('p2page-ov-detail');
