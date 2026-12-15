@@ -38,6 +38,7 @@ P2Page 把运行在内网的应用通过 **WebRTC DataChannel 点对点** 暴露
 - 应用管理：所属客户端、上游 URL、应用名、显示名、公开/私有、独立 STUN/TURN 配置；全局默认 STUN/TURN 可在管理员设置中修改。
 - 数据传输：单 WebRTC DataChannel 上多路复用 HTTP 流与 WebSocket；应用层逐流信用流控、SCTP 背压、大消息分片（HTTP 48 KiB、WebSocket 32 KiB）。
 - 浏览体验：应用占满整个视口；支持 SPA 路由地址同步、相对/绝对路径、重定向、Cookie（含 HttpOnly / 删除 / `document.cookie` 模拟）、文件上传下载（含 `<a download>` 下载）、Range、SSE 流式响应、WebSocket 文本/二进制、多标签页并发、断线自动重连。
+- 顶层窗口语义兼容：应用根文档中的 `window.parent` 指向自身、`window.frameElement` 为 `null`，兼容假定自己运行在顶层窗口的 Web 应用（例如 qBittorrent WebUI）。
 - 标签页图标会同步为已连接应用自身的 favicon；应用动态修改 favicon 时自动更新。
 - 悬浮球可拖动，显示连接状态、延迟与流量，可刷新应用或重新连接。
 - 安全性：Argon2id 密码哈希、HttpOnly/Secure/SameSite 会话 Cookie、请求头 + Origin 双重 CSRF 防护、登录/注册/会话限流、Token 仅存哈希、一次性信令 Ticket、可恢复会话 Token、严格的 host/Origin 校验和 CSP。
@@ -325,6 +326,7 @@ docker compose up -d p2page-client
 - 上游强制返回非 `identity` 压缩编码的 HTML 页面会跳过 runtime 注入（HTTP 代理仍可用，但 Cookie 模拟/WebSocket 重写不可用）；P2Page 请求上游时会显式要求 `Accept-Encoding: identity`。
 - 非 UTF-8 编码的 HTML 页面进行脚本注入/地址改写可能出现编码问题（现代 UTF-8 应用不受影响）；超大 HTML (>32 MiB) 或文本 (>16 MiB) 响应会退化为直接流式透传而不改写。
 - 浏览器后退/前进只作用于顶层引导页（应用内部导航通过 `replaceState` 同步地址栏）；应用内部链接仍可在 iframe 内正常导航。
+- 受浏览器限制 `window.top` 无法被重写，仍指向引导页；依赖 `window.top !== window` 做 iframe 检测或强制跳出框架的应用可能仍不兼容。
 - TURN 中继带宽受 TURN 服务器限制；直连质量取决于双方 NAT 类型与 STUN 可达性。
 
 ## 测试

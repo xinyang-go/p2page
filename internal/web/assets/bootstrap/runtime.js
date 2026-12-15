@@ -10,7 +10,36 @@
 
   const INIT = window.__P2PAGE_INIT__ || {};
   const COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-  const isDirectTopChild = () => window.parent !== window && window.parent === window.top;
+  // Capture the real embedding window before exposing top-level window
+  // semantics to the proxied app below.
+  const realParent = window.parent;
+  const realTop = window.top;
+  const isDirectTopChild = () => realParent !== window && realParent === realTop;
+
+  // The app document normally runs inside the bootstrap page's full-screen
+  // iframe. Many apps assume a top-level browsing context (for example
+  // `window.parent.qBittorrent.ClientData`, `parent.getCoordinates()` or
+  // frame-busting checks). Present that view to the app while keeping the
+  // runtime's own references to the real parent/top.
+  if (isDirectTopChild()) {
+    try {
+      Object.defineProperty(window, 'parent', {
+        configurable: true,
+        enumerable: true,
+        get() { return window; },
+        set(_v) {}
+      });
+    } catch (_) {
+      try { window.parent = window; } catch (_) {}
+    }
+    try {
+      Object.defineProperty(window, 'frameElement', {
+        configurable: true,
+        enumerable: true,
+        value: null
+      });
+    } catch (_) {}
+  }
 
   // -------------------------------------------------------------------------
   // Cookie emulation
@@ -156,7 +185,7 @@
   function notifyParent() {
     if (!isDirectTopChild()) return;
     try {
-      window.top.postMessage({
+      realTop.postMessage({
         source: 'p2page-runtime',
         type: 'url',
         url: location.pathname + location.search + location.hash
@@ -240,7 +269,7 @@
 
   function getBridge() {
     try {
-      if (window.top && window.top !== window) return window.top.__p2pageBridge || null;
+      if (realTop && realTop !== window) return realTop.__p2pageBridge || null;
       return window.__p2pageBridge || null;
     } catch (_) {
       return null;

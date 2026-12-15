@@ -34,6 +34,7 @@ func main() {
 		io.WriteString(w, `<!doctype html><html><head><meta charset="utf-8"><title>Upstream Test App</title><link rel="icon" href="/pixel.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"></head><body>
 <h1 id="title">Upstream Test App</h1>
 <div id="doc-cookie"></div>
+<div id="window-context" hidden></div>
 <div id="fetch-result">loading...</div>
 <ul><li><a id="link-page2" href="/page2">Go page2</a></li><li><a id="link-abs" href="`+r.Host+`/page2">abs link</a></li></ul>
 <img id="logo" src="/pixel.svg" width="16" height="16">
@@ -60,6 +61,12 @@ func main() {
 		w.Header().Set("Content-Type", "application/javascript")
 		io.WriteString(w, `
 document.getElementById('doc-cookie').textContent = 'DOC:' + document.cookie;
+{
+  const ctx = { parentIsSelf: window.parent === window, frameElementIsNull: window.frameElement === null };
+  window.__windowContext = ctx;
+  const el = document.getElementById('window-context');
+  if (el) el.textContent = JSON.stringify(ctx);
+}
 fetch('/api/hello?from=appjs').then(r=>r.json()).then(j=>{ document.getElementById('fetch-result').textContent = JSON.stringify(j); window.__hello = j; }).catch(e=>{ document.getElementById('fetch-result').textContent = 'ERR:'+e; });
 window.testWS = function(path, protocol) {
   return new Promise((resolve, reject) => {
