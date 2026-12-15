@@ -104,14 +104,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusForbidden, "账号已停用，请联系管理员")
 		return
 	}
-	if auth.NeedsPasswordRehash(user.PasswordHash) {
-		if newHash, err := s.hashPassword(req.Password); err == nil {
-			now := time.Now().Unix()
-			if err := s.store.UpdateUserPassword(r.Context(), user.ID, newHash, now); err == nil {
-				user.PasswordHash = newHash
-			}
-		}
-	}
 	if err := s.issueSession(w, r, user.ID); err != nil {
 		s.log.Error("issue session failed", "error", err)
 		apiError(w, http.StatusInternalServerError, "无法创建登录会话")

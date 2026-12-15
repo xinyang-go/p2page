@@ -64,78 +64,9 @@ func (s *Server) lookupApp(w http.ResponseWriter, r *http.Request, appname, user
 	return app, owner, true
 }
 
-const legacyWorkerCleanupJS = `/* P2Page legacy service worker cleanup */
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => {
-  event.waitUntil((async () => {
-    try {
-      const keys = await caches.keys();
-      await Promise.all(keys.map((key) => caches.delete(key)));
-    } catch (_) {}
-    try { await self.registration.unregister(); } catch (_) {}
-    try {
-      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const client of clients) {
-        try { client.navigate(client.url); } catch (_) {}
-      }
-    } catch (_) {}
-  })());
-});
-`
-
-const legacyCleanupHTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>P2Page 正在更新</title><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f8fafd;color:#1b1f27}main{text-align:center;padding:24px}</style></head><body><main><h2>P2Page 正在清理旧版本缓存…</h2><p>即将自动跳转到新版页面。</p></main><script>
-(async () => {
-  try {
-    if (navigator.serviceWorker) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.filter((reg) => {
-        const script = (reg.active || reg.waiting || reg.installing || {}).scriptURL || '';
-        return !script.includes('/_p2page/sw.js');
-      }).map((reg) => reg.unregister().catch(() => {})));
-    }
-  } catch (_) {}
-  try { const keys = await caches.keys(); await Promise.all(keys.map((key) => caches.delete(key))); } catch (_) {}
-  location.replace('/');
-})();
-</script></body></html>`
-
 const disabledUpstreamSWJS = `throw new Error('Upstream application service workers are disabled inside P2Page');`
 
-// serveLegacyAppPath helps browsers that still have an old P2Page bootstrap or
-// service worker cached from a previous server version gracefully migrate to
-// the new implementation. Old workers are replaced by a self-unregistering
-// worker, and old shell URLs redirect back to the new bootstrap.
-func (s *Server) serveLegacyAppPath(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.NotFound(w, r)
-		return
-	}
-	path := r.URL.Path
-	if strings.HasSuffix(path, "/worker.js") {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Service-Worker-Allowed", "/")
-		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
-		w.Header().Set("Clear-Site-Data", `"cache"`)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_, _ = io.WriteString(w, legacyWorkerCleanupJS)
-		return
-	}
-	if strings.HasSuffix(path, ".js") {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = io.WriteString(w, `/* P2Page legacy asset retired */`)
-		return
-	}
-	s.setHTMLSecurityHeaders(w, "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
-	w.Header().Set("Clear-Site-Data", `"cache"`)
-	_, _ = io.WriteString(w, legacyCleanupHTML)
-}
-
 func (s *Server) serveAppHost(w http.ResponseWriter, r *http.Request, appname, username string) {
-	if strings.HasPrefix(r.URL.Path, "/__p2page/") || strings.HasPrefix(r.URL.Path, "/_p2/") {
-		s.serveLegacyAppPath(w, r)
-		return
-	}
 	if strings.HasPrefix(r.URL.Path, "/_p2page/") {
 		if s.serveAppEmbeds(w, r) {
 			return

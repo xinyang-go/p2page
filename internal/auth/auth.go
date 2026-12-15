@@ -52,9 +52,7 @@ func HashPassword(password string) (string, error) {
 		base64.RawStdEncoding.EncodeToString(key)), nil
 }
 
-// VerifyPassword checks password against an encoded Argon2id hash. Legacy
-// bcrypt hashes are also accepted so databases migrated from older P2Page
-// releases keep working; callers can upgrade them after a successful login.
+// VerifyPassword checks a password against an encoded Argon2id or bcrypt hash.
 func VerifyPassword(password, encoded string) bool {
 	if strings.HasPrefix(encoded, "$2a$") || strings.HasPrefix(encoded, "$2b$") || strings.HasPrefix(encoded, "$2y$") {
 		return bcrypt.CompareHashAndPassword([]byte(encoded), []byte(password)) == nil
@@ -85,12 +83,6 @@ func VerifyPassword(password, encoded string) bool {
 	}
 	actual := argon2.IDKey([]byte(password), salt, iterations, memory, threads, uint32(len(expected)))
 	return subtle.ConstantTimeCompare(actual, expected) == 1
-}
-
-// NeedsPasswordRehash reports whether an encoded hash uses a legacy format
-// that should be upgraded to Argon2id after a successful login.
-func NeedsPasswordRehash(encoded string) bool {
-	return strings.HasPrefix(encoded, "$2a$") || strings.HasPrefix(encoded, "$2b$") || strings.HasPrefix(encoded, "$2y$")
 }
 
 // RandomToken returns n random bytes encoded as unpadded base64url.

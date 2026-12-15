@@ -79,22 +79,15 @@ func TestValidation(t *testing.T) {
 	}
 }
 
-func TestLegacyBcryptVerification(t *testing.T) {
-	hash, err := bcrypt.GenerateFromPassword([]byte("legacy-password"), bcrypt.MinCost)
+func TestBcryptVerification(t *testing.T) {
+	hash, err := bcrypt.GenerateFromPassword([]byte("bcrypt-password"), bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !VerifyPassword("legacy-password", string(hash)) {
-		t.Fatal("legacy bcrypt hash should verify")
+	if !VerifyPassword("bcrypt-password", string(hash)) {
+		t.Fatal("bcrypt hash should verify")
 	}
 	if VerifyPassword("wrong", string(hash)) {
-		t.Fatal("wrong password should not verify legacy hash")
-	}
-	if !NeedsPasswordRehash(string(hash)) {
-		t.Fatal("bcrypt hash should be marked for rehash")
-	}
-	modern, _ := HashPassword("modern-password")
-	if NeedsPasswordRehash(modern) {
-		t.Fatal("argon2 hash should not need rehash")
+		t.Fatal("wrong password should not verify")
 	}
 }
